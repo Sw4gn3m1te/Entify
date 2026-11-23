@@ -1,22 +1,22 @@
 # Entify
 
-A Python 3 script for entity identification. Detect, count and highlight objects in images with pretrained models.
-Give Entify a picture or a folder of pictures. It detects the objects it knows, counts them per category and highlights all objects of a category you choose.
+A Python 3 script for entity identification. Count and mark objects in images with pretrained models.
+Give Entify a picture or a folder of pictures. It detects the objects it knows, counts them per category and marks all objects of a category you choose.
 
 ### Features
-- **Detection and counting:** finds the 80 COCO categories (people, vehicles, animals, everyday objects) with a pretrained D-FINE detector and counts them per image and in total.
+- **Counting ([`count`](#count)):** finds the 80 COCO categories (people, vehicles, animals, everyday objects) with a pretrained D-FINE detector and counts them per image and in total.
 - **Your own models:** works with other Keras / TensorFlow models too, e.g. one trained on your own image domain. Object detectors return boxes, segmentation models return masks, and each connected region counts as one object. See [Using your own model](#using-your-own-model).
-- **Review in the browser:** a local web app shows the detections on each image. Reject wrong ones, draw missed ones and tighten rough boxes with one click (Segment Anything). The corrections are saved as COCO annotations, ready to evaluate the model against them.
-- **Fine-tuning:** trains the detector further on the reviewed images and saves it as a new model version, with a before/after comparison of the counting accuracy.
+- **Checking in the browser ([`check`](#check)):** a local web app shows the detections on each image. Reject wrong ones, draw missed ones and tighten rough boxes with one click (Segment Anything). The corrections are saved as COCO annotations, ready to compare the model against them.
+- **Fine-tuning ([`tune`](#tune)):** trains the detector further on the checked images and saves it as a new model version, with a before/after comparison of the counting accuracy.
 - **Batch mode:** processes a whole folder in one run and combines the counts in one table, optionally saved as CSV.
-- **Highlighting:** draws boxes or filled masks around the categories you choose, optionally with confidence scores and everything else dimmed. The original pixels stay untouched.
+- **Marking ([`mark`](#mark)):** draws boxes or filled masks around the categories you choose, optionally with confidence scores and everything else dimmed. The original pixels stay untouched.
 - **Tiling:** the model sees every image at only 640 × 640 px, so small objects in large photos shrink to a few pixels and get lost. Tiling also scans the full-resolution image in overlapping 640 px tiles and merges the results, which finds people in crowds, cars in parking lots or birds in a flock that a single pass misses.
 - **Sharpening:** an optional unsharp mask before detection brings out edges in soft or slightly blurred photos.
-- **Evaluation:** compares the counts with COCO ground truth across several confidence thresholds, so you can see how accurate the counts are and which threshold works best.
+- **Comparison with ground truth ([`compare`](#compare)):** compares the counts with COCO ground truth across several confidence thresholds, so you can see how accurate the counts are and which threshold works best.
 - **Benchmark and test data:** scripts that fetch a reproducible COCO subset and large Wikimedia Commons photos, with author and licence recorded for every image.
 
 ## Tech stack
-Python, TensorFlow / Keras (KerasHub: pretrained D-FINE detector, DeepLabV3 segmenter, Segment Anything), NumPy, SciPy, Pandas, Matplotlib, Pillow. Review app: FastAPI and plain JavaScript.
+Python, TensorFlow / Keras (KerasHub: pretrained D-FINE detector, DeepLabV3 segmenter, Segment Anything), NumPy, SciPy, Pandas, Matplotlib, Pillow. Check app: FastAPI and plain JavaScript.
 
 ## Setup
 
@@ -31,7 +31,7 @@ git clone https://github.com/Sw4gn3m1te/Entify.git
 cd Entify
 python -m venv .venv
 source .venv/bin/activate        # Windows: .venv\Scripts\activate
-pip install -e .                 # or pip install -e ".[review]" for the review web app
+pip install -e .                 # or pip install -e ".[check]" for the check web app
 ```
 
 Check the installation with `entify --version`.
@@ -43,14 +43,14 @@ Each preset chosen with `--model` gets its own folder. Delete a folder to downlo
 ## Usage
 
 ```bash
-entify detect PATH [options]                                # detect and count objects
-entify highlight PATH -s CATEGORY [CATEGORY ...] [options]  # mark the objects of the chosen categories
-entify evaluate [DATASET] [options]                         # compare counts with ground truth in COCO format
-entify review PATH [options]                                # check and correct detections in the browser
-entify finetune REVIEW_FOLDER [options]                     # train the detector further on the corrections
+entify count PATH [options]                            # detect and count objects
+entify mark PATH -s CATEGORY [CATEGORY ...] [options]  # mark the objects of the chosen categories
+entify compare [DATASET] [options]                     # compare counts with ground truth in COCO format
+entify check PATH [options]                            # check and correct detections in the browser
+entify tune CHECK_FOLDER [options]                     # train the detector further on the corrections
 ```
 
-`python main.py ...` and `python -m entify ...` work the same way.
+`python main.py ...` and `python -m entify ...` work the same way. Each subcommand is described in its own section below: [count](#count), [mark](#mark), [compare](#compare), [check](#check), [tune](#tune).
 
 ### Options for all subcommands
 
@@ -66,7 +66,17 @@ entify finetune REVIEW_FOLDER [options]                     # train the detector
 | `-h` | `--help` | Show the help message |
 | – | `--version` | Show the version, without a subcommand: `entify --version` |
 
-### detect
+Notes:
+- Put `--csv` and `--sharpen` after `PATH`, because their value is optional.
+- Tiling is about 7× slower and can add false detections on close-ups, so use it for large scenes only.
+
+## count
+
+```bash
+entify count PATH [options]
+```
+
+Detects the objects in an image or a folder of images and counts them per category, for each image and in total.
 
 | Argument | Long form | Description |
 |---|---|---|
@@ -74,83 +84,85 @@ entify finetune REVIEW_FOLDER [options]                     # train the detector
 | `-c` | `--confidence` | Minimum detection score, 0 to 1 (default: 0.5) <br> 0 = accept all detections, 1 = reject all detections |
 | – | `--csv` | Write results to a CSV file, only when given (default file: `outputs/results.csv`) |
 
-### highlight
+Examples:
+
+```bash
+entify count photos/ --confidence 0.3 --csv outputs/counts.csv
+entify count photos/ -t --sharpen 1.5
+```
+
+## mark
+
+```bash
+entify mark PATH -s CATEGORY [CATEGORY ...] [options]
+```
+
+Draws boxes or filled masks around the objects of the chosen categories and saves the marked images. The objects are counted as with `count`.
 
 | Argument | Long form | Description |
 |---|---|---|
 | `PATH` | – | Path to image file or image folder |
-| `-s` | `--sort` | Required: one or more categories of the model to highlight, `*` selects all (Git Bash: `'*'`) <br> `-s bird car` and `-s bird -s car` both work, quote names with spaces: `-s "cell phone"` |
+| `-s` | `--sort` | Required: one or more categories of the model to mark, `*` selects all (Git Bash: `'*'`) <br> `-s bird car` and `-s bird -s car` both work, quote names with spaces: `-s "cell phone"` |
 | `-c` | `--confidence` | Minimum detection score, 0 to 1 (default: 0.5) <br> 0 = accept all detections, 1 = reject all detections |
 | – | `--print-confidence` | Print the confidence score (2 decimals) next to each object |
 | – | `--dim` | Darken everything outside the objects |
 | – | `--csv` | Write results to a CSV file, only when given (default file: `outputs/results.csv`) |
-| – | `--out` | Folder for the highlighted images (default: `outputs`) |
+| – | `--out` | Folder for the marked images (default: `outputs`) |
 
-### evaluate
+Notes:
+- With several categories in `-s`, each object is labelled with the selected category it scores highest for.
+- Marked images narrower than 2560 px are upscaled by a whole-number factor so the labels stay sharp.
+
+Examples:
+
+```bash
+entify mark photos/ -s person --out outputs/people
+entify mark photos/ -s car truck --print-confidence
+entify mark photos/ -s '*' --dim
+entify mark photos/ -m deeplab_v3_plus_resnet50_pascalvoc -s person
+```
+
+## compare
+
+```bash
+entify compare [DATASET] [options]
+```
+
+Compares the predicted counts with ground truth in COCO format across several confidence thresholds, so you can see how accurate the counts are and which threshold works best. The results are printed and saved as tables and plots.
+The ground truth can be a COCO subset from `scripts/fetch_coco_subset.py` (see [Test images](#test-images)) or a folder of your own corrections from [check](#check).
 
 | Argument | Long form | Description |
 |---|---|---|
 | `DATASET` | – | Folder with `images/` and `annotations.json` (default: `data/coco_subset`) |
 | – | `--thresholds` | Confidence thresholds to compare (default: `0.3 0.4 0.5 0.6 0.7 0.8`) |
-| – | `--out` | Folder for tables and plots (default: `outputs/evaluation`) |
+| – | `--out` | Folder for tables and plots (default: `outputs/comparison`) |
 
-### review
+Examples:
+
+```bash
+entify compare --thresholds 0.4 0.5 0.6
+entify compare checks/photos
+```
+
+## check
+
+```bash
+pip install -e ".[check]"
+entify check PATH [options]
+```
+
+Opens a local web page (http://127.0.0.1:8123) with one image at a time and the model's detections as boxes. The corrections are saved as COCO annotations.
 
 | Argument | Long form | Description |
 |---|---|---|
 | `PATH` | – | Path to image file or image folder |
-| `-s` | `--sort` | Optional: only check these categories (see [Reviewing detections](#reviewing-detections)), same form as for `highlight` |
+| `-s` | `--sort` | Optional: only check these categories, same form as for `mark` |
 | `-c` | `--confidence` | Minimum detection score, 0 to 1 (default: 0.5) |
-| – | `--out` | Folder for `annotations.json` (default: `reviews/<name of PATH>`) |
+| – | `--out` | Folder for `annotations.json` (default: `checks/<name of PATH>`) |
 | – | `--port` | Local port of the web app (default: 8123) |
 | – | `--no-browser` | Do not open the browser automatically |
 
-### finetune
-
-| Argument | Long form | Description |
-|---|---|---|
-| `REVIEW_FOLDER` | – | Review folder with `annotations.json` (see [Fine-tuning on your corrections](#fine-tuning-on-your-corrections)) |
-| `-c` | `--confidence` | Confidence used for the before/after counting check (default: 0.5) |
-| – | `--epochs` | Passes over the training images (default: 5) |
-| – | `--lr` | Learning rate (default: 1e-5) |
-| – | `--mix-coco` | Number of COCO images mixed into training so the model keeps its other categories (default: 50) |
-| – | `--check-coco` | Number of further COCO images for the before/after check (default: 20) |
-| – | `--coco` | COCO-format dataset to take those images from (default: `data/coco_subset`) |
-| – | `--val-split` | Share of reviewed images held out for the check, 0 to 1 (default: 0.2) |
-| – | `--seed` | Seed for splitting and shuffling (default: 0) |
-| – | `--unfreeze-all` | Also train the pretrained backbone (slower, needs more data) |
-| – | `--out` | Folder for the new model (default: `models/<model>_ft<N>`) |
-
----
-
-Notes:
-- Put `--csv` and `--sharpen` after `PATH`, because their value is optional.
-- With several categories in `-s`, each object is labelled with the selected category it scores highest for.
-- Tiling is about 7× slower and can add false detections on close-ups, so use it for large scenes only.
-- Highlighted images narrower than 2560 px are upscaled by a whole-number factor so the labels stay sharp.
-
-Example:
-
-```bash
-entify detect photos/ --confidence 0.3 --csv outputs/counts.csv
-entify detect photos/ -t --sharpen 1.5
-entify highlight photos/ -s person --out outputs/people
-entify highlight photos/ -s car truck --print-confidence
-entify highlight photos/ -s '*' --dim
-entify highlight photos/ -m deeplab_v3_plus_resnet50_pascalvoc -s person
-entify evaluate --thresholds 0.4 0.5 0.6
-```
-
-## Reviewing detections
-
-```bash
-pip install -e ".[review]"
-entify review photos/ -c 0.4
-```
-
-Opens a local web page (http://127.0.0.1:8123) with one image at a time and the model's detections as boxes.
-
-To check only some categories, name them: `entify review photos/ -s person`. Only those are shown at first, and the checkbox then means "all person objects checked". The other categories keep the model's detections, which fine-tuning uses as they are.
+To check only some categories, name them: `entify check photos/ -s person`. Only those are shown at first, and the checkbox then means "all person objects checked". The other categories keep the model's detections, which `tune` uses as they are.
 
 | Action | How |
 |---|---|
@@ -162,28 +174,54 @@ To check only some categories, name them: `entify review photos/ -s person`. Onl
 | Fix a box | select it, then drag it or one of its handles |
 | Tighten a rough box | select it, then `S` or Snap: Segment Anything finds the object inside the box |
 | Show only some categories | `F` or the Show button: tick the categories to show. Hidden boxes stay saved, nothing is detected again |
-| Mark the image as fully checked | `C` or the checkbox: every object of every category is marked (with `-s`: every object of those categories) |
+| Tick the image as fully checked | `C` or the checkbox: every object of every category is checked (with `-s`: every object of those categories) |
 | Undo, save, next/previous image | `Ctrl+Z`, `Ctrl+S`, `→` / `←` (switching images saves) |
 | Zoom and pan | mouse wheel, right-drag or `Space` + drag |
 
-The corrections go to `reviews/<name>/annotations.json` in COCO format, with absolute image paths, so the folder works directly as ground truth: `entify evaluate reviews/<name>`. Reopening the same folder continues where you left off.
-Snapping downloads the Segment Anything model (`sam_base_sa1b`, about 360 MB) on first use. SAM has to encode each image once (about 10 s on a laptop CPU) before it can snap; the review app does this in the background as soon as an image is open, so snapping is usually ready by the time you need it, and every snap after that takes well under a second.
-Segmentation models are reviewed as boxes.
+The corrections go to `checks/<name>/annotations.json` in COCO format, with absolute image paths, so the folder works directly as ground truth: `entify compare checks/<name>`. Reopening the same folder continues where you left off.
+Snapping downloads the Segment Anything model (`sam_base_sa1b`, about 360 MB) on first use. SAM has to encode each image once (about 10 s on a laptop CPU) before it can snap; the check app does this in the background as soon as an image is open, so snapping is usually ready by the time you need it, and every snap after that takes well under a second.
+Segmentation models are checked as boxes.
 
-## Fine-tuning on your corrections
+Example:
 
 ```bash
-entify finetune reviews/photos [--epochs 5] [--lr 1e-5] [--mix-coco 50]
+entify check photos/ -c 0.4
 ```
 
-Continues training the detector on the reviewed images and saves the result as a new model, e.g. `models/dfine_small_coco_ft1/`. The original model is never changed. Use the new one with `-m models/dfine_small_coco_ft1`.
+## tune
 
-- Only checked images are used: on any other image, an object nobody marked would teach the model that it is background. Images reviewed with `-s` (e.g. only for person) count as well: their other objects are the model's own detections as the review saved them, so the model is corrected for the checked categories and stays as it was for the rest.
+```bash
+entify tune CHECK_FOLDER [options]
+```
+
+Fine-tunes the detector on the checked images from [check](#check) and saves the result as a new model, e.g. `models/dfine_small_coco_ft1/`. The original model is never changed. Use the new one with `-m models/dfine_small_coco_ft1`.
+
+| Argument | Long form | Description |
+|---|---|---|
+| `CHECK_FOLDER` | – | Folder from `check` with `annotations.json` |
+| `-c` | `--confidence` | Confidence used for the before/after counting check (default: 0.5) |
+| – | `--epochs` | Passes over the training images (default: 5) |
+| – | `--lr` | Learning rate (default: 1e-5) |
+| – | `--mix-coco` | Number of COCO images mixed into training so the model keeps its other categories (default: 50) |
+| – | `--check-coco` | Number of further COCO images for the before/after check (default: 20) |
+| – | `--coco` | COCO-format dataset to take those images from (default: `data/coco_subset`) |
+| – | `--val-split` | Share of checked images held out for the before/after check, 0 to 1 (default: 0.2) |
+| – | `--seed` | Seed for splitting and shuffling (default: 0) |
+| – | `--unfreeze-all` | Also train the pretrained backbone (slower, needs more data) |
+| – | `--out` | Folder for the new model (default: `models/<model>_ft<N>`) |
+
+- Only checked images are used: on any other image, an object nobody marked would teach the model that it is background. Images checked with `-s` (e.g. only for person) count as well: their other objects are the model's own detections as the check saved them, so the model is corrected for the checked categories and stays as it was for the rest.
 - The pretrained backbone stays frozen and the learning rate is low, so a few corrections adjust the model instead of overwriting what it knows. `--unfreeze-all` trains the backbone too.
-- `--mix-coco` mixes COCO images (from `scripts/fetch_coco_subset.py`) into the training, so the model keeps recognising the categories you did not correct. Reviewed images are left out of it, so no image is trained on both your labels and COCO's. This only applies to models with the COCO categories.
-- Before and after training, Entify counts the objects on the reviewed images (part of them held out with `--val-split`, only the checked categories) and on further COCO images (`--check-coco`). The comparison is printed and saved as `finetune_report.md` in the new model folder, and `entify.json` there lists every image used, so benchmarks can leave them out.
+- `--mix-coco` mixes COCO images (from `scripts/fetch_coco_subset.py`) into the training, so the model keeps recognising the categories you did not correct. Checked images are left out of it, so no image is trained on both your labels and COCO's. This only applies to models with the COCO categories.
+- Before and after training, Entify counts the objects on the checked images (part of them held out with `--val-split`, only the checked categories) and on further COCO images (`--check-coco`). The comparison is printed and saved as `tune_report.md` in the new model folder, and `entify.json` there lists every image used, so benchmarks can leave them out.
 
-Fine-tuning works for object detectors (D-FINE). On a laptop CPU, one training step takes several seconds per image, so 50 COCO plus 20 reviewed images over 5 epochs take about 45 minutes.
+Fine-tuning works for object detectors (D-FINE). On a laptop CPU, one training step takes several seconds per image, so 50 COCO plus 20 checked images over 5 epochs take about 45 minutes.
+
+Example:
+
+```bash
+entify tune checks/photos --epochs 5 --lr 1e-5 --mix-coco 50
+```
 
 ## Using your own model
 
@@ -220,7 +258,7 @@ Segmentation models label every pixel, so touching objects of the same category 
 ## Test images
 
 ```bash
-# COCO val2017 subset with ground truth for "entify evaluate", chosen by the seed (default: 0), saved to data/coco_subset
+# COCO val2017 subset with ground truth for "entify compare", chosen by the seed (default: 0), saved to data/coco_subset
 python scripts/fetch_coco_subset.py [--seed N]
 
 # Fixed list of large Wikimedia Commons photos, saved to data/highres

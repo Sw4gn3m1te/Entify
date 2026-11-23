@@ -5,7 +5,7 @@ import time
 from datetime import date
 from pathlib import Path
 
-from entify import __version__, evaluation
+from entify import __version__, comparison
 from entify.cli import DEFAULT_THRESHOLDS, add_model_options, fraction, predict_dataset
 from entify.models import DEFAULT_MODEL, load_model
 
@@ -31,15 +31,15 @@ def fetch_subset(seed):
 
 
 def run(args, dataset):
-    truth, files = evaluation.load_ground_truth(dataset / "annotations.json")
+    truth, files = comparison.load_ground_truth(dataset / "annotations.json")
     model = load_model(args.model, args.labels, args.thresholds[0], args.overlap, args.min_area, args.verbose)
     predictions = predict_dataset(model, dataset, files, args, args.thresholds)
-    return truth, evaluation.evaluate(truth, predictions, args.thresholds, model.categories)
+    return truth, comparison.compare(truth, predictions, args.thresholds, model.categories)
 
 
 def write_results(args, truth, results, runtime):
     summary, by_category, true, _ = results
-    best = evaluation.best_threshold(summary)
+    best = comparison.best_threshold(summary)
     images = len(true.index)
     settings = [
         ("Date", date.today().isoformat()),
@@ -54,7 +54,7 @@ def write_results(args, truth, results, runtime):
         ("Runtime", f"{runtime:.0f} s"),
     ]
     table = summary.rename(columns={"predicted objects": f"predicted (true: {len(truth)})"}).drop(columns="true objects")
-    worst = evaluation.worst_categories(by_category, best).drop(columns="threshold")
+    worst = comparison.worst_categories(by_category, best).drop(columns="threshold")
     lines = [
         "# Entify benchmark",
         "",

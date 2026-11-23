@@ -6,10 +6,10 @@ import numpy as np
 from tqdm import tqdm
 
 from entify import __version__
-from entify import evaluation
+from entify import comparison
 from entify.counting import count_by_category, totals
-from entify.highlighting import render
 from entify.images import find_images, load_image, save_image
+from entify.marking import render
 from entify.models import DEFAULT_MODEL, ModelError, load_model
 from entify.sharpening import sharpen
 from entify.tiling import detect_tiled
@@ -17,8 +17,8 @@ from entify.tiling import detect_tiled
 DEFAULT_CSV = Path("outputs/results.csv")
 DEFAULT_OUT = Path("outputs")
 DEFAULT_DATASET = Path("data/coco_subset")
-DEFAULT_EVALUATION_OUT = Path("outputs/evaluation")
-DEFAULT_REVIEW_DIR = Path("reviews")
+DEFAULT_COMPARISON_OUT = Path("outputs/comparison")
+DEFAULT_CHECK_DIR = Path("checks")
 DEFAULT_THRESHOLDS = [0.3, 0.4, 0.5, 0.6, 0.7, 0.8]
 ALL_SORTS = "*"
 
@@ -99,7 +99,7 @@ def save_csv(counts, path):
         print(f"\nCounts written to {path}")
 
 
-def detect(args):
+def count(args):
     paths = image_paths(args)
     model = open_model(args, args.confidence)
     counts = process_images(args, model, paths, lambda path, image, detections: f"{len(detections.labels)} objects")
@@ -108,7 +108,7 @@ def detect(args):
     save_csv(counts, args.csv)
 
 
-def highlight(args):
+def mark(args):
     paths = image_paths(args)
     model = open_model(args, args.confidence)
     all_sorts = ALL_SORTS in args.sort
@@ -117,7 +117,7 @@ def highlight(args):
     model.select(None if all_sorts else sorts)
     suffix = "all" if all_sorts else "_".join(sort.replace(" ", "_") for sort in sorts)
 
-    def save_highlight(path, image, detections):
+    def save_marked(path, image, detections):
         groups = [(sort, detections.only(model.categories.index(sort))) for sort in sorts]
         if all_sorts:
             groups = [(sort, selected) for sort, selected in groups if len(selected.labels)]
@@ -126,44 +126,44 @@ def highlight(args):
         found = ", ".join(f"{len(selected.labels)} {sort}" for sort, selected in groups) or "nothing found"
         return f"{found} -> {target}"
 
-    counts = process_images(args, model, paths, save_highlight)
+    counts = process_images(args, model, paths, save_marked)
     save_csv(counts, args.csv)
 
 
-def evaluate(args):
-    truth, files = evaluation.load_ground_truth(args.path / "annotations.json")
+def compare(args):
+    truth, files = comparison.load_ground_truth(args.path / "annotations.json")
     thresholds = sorted(set(args.thresholds))
     model = open_model(args, thresholds[0])
     predictions = predict_dataset(model, args.path, files, args, thresholds)
 
-    summary, by_category, true, predicted = evaluation.evaluate(truth, predictions, thresholds, model.categories)
-    best = evaluation.best_threshold(summary)
+    summary, by_category, true, predicted = comparison.compare(truth, predictions, thresholds, model.categories)
+    best = comparison.best_threshold(summary)
     args.out.mkdir(parents=True, exist_ok=True)
     summary.to_csv(args.out / "summary.csv", index=False)
     by_category.to_csv(args.out / "errors_by_category.csv", index=False)
-    evaluation.plot_error_by_threshold(summary, args.out / "error_by_threshold.png")
-    evaluation.plot_predicted_vs_true(true, predicted[best], best, args.out / "predicted_vs_true.png")
+    comparison.plot_error_by_threshold(summary, args.out / "error_by_threshold.png")
+    comparison.plot_predicted_vs_true(true, predicted[best], best, args.out / "predicted_vs_true.png")
 
     print()
-    print(evaluation.summary_table(summary).to_string(index=False))
+    print(comparison.summary_table(summary).to_string(index=False))
     print(f"\nLowest counting error at threshold {best:.2f}. Largest errors there:")
-    print(evaluation.worst_categories(by_category, best).to_string(index=False))
+    print(comparison.worst_categories(by_category, best).to_string(index=False))
     print(f"\nResults written to {args.out}")
 
 
-def review(args):
+def check(args):
     try:
-        from entify.review.server import run_review
+        from entify.check.server import run_check
     except ImportError:
-        raise SystemExit('entify: the review app needs extra packages: pip install -e ".[review]"')
+        raise SystemExit('entify: the check app needs extra packages: pip install -e ".[check]"')
     paths = image_paths(args)
     model = open_model(args, args.confidence)
     scope = None if not args.sort or ALL_SORTS in args.sort else list(dict.fromkeys(args.sort))
     if scope:
         check_categories(model, scope)
-    out = args.out or DEFAULT_REVIEW_DIR / (args.path.stem if args.path.is_file() else args.path.resolve().name)
-    run_review(paths, model, lambda model, image: find_objects(model, image, args), out, args.port,
-               not args.no_browser, args.verbose, scope)
+    out = args.out or DEFAULT_CHECK_DIR / (args.path.stem if args.path.is_file() else args.path.resolve().name)
+    run_check(paths, model, lambda model, image: find_objects(model, image, args), out, args.port,
+              not args.no_browser, args.verbose, scope)
 
 
 def count_accuracy(model, samples, args):
@@ -177,7 +177,7 @@ def count_accuracy(model, samples, args):
             detections = detections.where(np.isin(detections.labels,
                                                   [model.categories.index(name) for name in sample.checked]))
         predictions[sample.path.name] = detections
-    summary, *_ = evaluation.evaluate(ground_truth_pairs(samples), predictions, [args.confidence], model.categories)
+    summary, *_ = comparison.compare(ground_truth_pairs(samples), predictions, [args.confidence], model.categories)
     row = summary.iloc[0]
     return {
         "images": len(samples), "true": int(row["true objects"]), "predicted": int(row["predicted objects"]),
@@ -185,17 +185,17 @@ def count_accuracy(model, samples, args):
     }
 
 
-def finetune(args):
+def tune(args):
     from entify import training
 
-    reviewed = training.reviewed_samples(args.path)
-    if not reviewed:
-        raise SystemExit(f"entify: no image in {args.path} is marked as checked (the checkbox in entify review)")
+    checked = training.checked_samples(args.path)
+    if not checked:
+        raise SystemExit(f"entify: no image in {args.path} is ticked as checked (the checkbox in entify check)")
     model = open_model(args, args.confidence)
     if model.kind != "boxes":
         raise SystemExit("entify: fine-tuning is only supported for object detectors")
 
-    review_train, review_check = training.split(reviewed, args.val_split, args.seed)
+    checked_train, checked_held_out = training.split(checked, args.val_split, args.seed)
     coco_train, coco_check = [], []
     if args.mix_coco or args.check_coco:
         if not training.uses_coco_categories(model):
@@ -204,24 +204,24 @@ def finetune(args):
             print(f"COCO images are not mixed in: {args.coco} not found (python scripts/fetch_coco_subset.py)")
         else:
             wanted = args.mix_coco + args.check_coco
-            coco = training.coco_samples(args.coco, wanted, args.seed, {sample.path.name for sample in reviewed})
+            coco = training.coco_samples(args.coco, wanted, args.seed, {sample.path.name for sample in checked})
             mix = args.mix_coco
             if len(coco) < wanted:
-                # The reviewed images are left out, so a small dataset may not have enough left: split what there is.
+                # The checked images are left out, so a small dataset may not have enough left: split what there is.
                 mix = round(len(coco) * args.mix_coco / wanted)
-                print(f"Only {len(coco)} COCO images in {args.coco} besides the reviewed ones: "
-                      f"{mix} mixed in, {len(coco) - mix} for the check")
+                print(f"Only {len(coco)} COCO images in {args.coco} besides the checked ones: "
+                      f"{mix} mixed in, {len(coco) - mix} for the before/after check")
             coco_train, coco_check = coco[:mix], coco[mix:]
-    train = review_train + coco_train
-    print(f"Training on {len(review_train)} reviewed ({training.describe_checked(review_train)}) and "
-          f"{len(coco_train)} COCO images, checking on {len(review_check)} held-out reviewed and "
+    train = checked_train + coco_train
+    print(f"Training on {len(checked_train)} checked ({training.describe_checked(checked_train)}) and "
+          f"{len(coco_train)} COCO images, testing on {len(checked_held_out)} held-out checked and "
           f"{len(coco_check)} COCO images")
-    if any(sample.checked is not None for sample in reviewed):
+    if any(sample.checked is not None for sample in checked):
         print("Images checked only for some categories keep the model's own detections for the other categories")
 
     checks = [
-        ("reviewed images, used for training", review_train),
-        ("reviewed images, held out", review_check),
+        ("checked images, used for training", checked_train),
+        ("checked images, held out", checked_held_out),
         ("COCO images, held out", coco_check),
     ]
     checks = [(name, samples) for name, samples in checks if samples]
@@ -230,21 +230,21 @@ def finetune(args):
 
     print(f"\nFine-tuning for {args.epochs} epochs")
     started = time.perf_counter()
-    losses = training.finetune(model, train, args.epochs, args.lr, not args.unfreeze_all, args.seed)
+    losses = training.tune(model, train, args.epochs, args.lr, not args.unfreeze_all, args.seed)
     minutes = (time.perf_counter() - started) / 60
 
     out = args.out or training.next_model_dir(model.name)
-    training.save_finetuned(model, out, {
+    training.save_tuned(model, out, {
         "base_model": model.name,
         "training": {
-            "review": str(args.path), "reviewed_images": len(review_train), "coco_images": len(coco_train),
-            "reviewed_checked": training.describe_checked(review_train),
+            "check": str(args.path), "checked_images": len(checked_train), "coco_images": len(coco_train),
+            "checked_scope": training.describe_checked(checked_train),
             "epochs": args.epochs, "learning_rate": args.lr, "backbone_frozen": not args.unfreeze_all,
             "seed": args.seed, "loss_per_epoch": losses,
             # Every image the model saw in training or the check, so benchmarks can leave them out.
             "images": {
                 "train": [str(sample.path.resolve()) for sample in train],
-                "check": [str(sample.path.resolve()) for sample in review_check + coco_check],
+                "check": [str(sample.path.resolve()) for sample in checked_held_out + coco_check],
             },
         },
     })
@@ -252,12 +252,12 @@ def finetune(args):
     tuned = load_model(out, args.labels, args.confidence, args.overlap, args.min_area, args.verbose)
     after = {name: count_accuracy(tuned, samples, args) for name, samples in checks}
 
-    report = finetune_report(model.name, out, args, before, after, losses, minutes, training.describe_checked(reviewed))
-    (Path(out) / "finetune_report.md").write_text(report, encoding="utf-8")
+    report = tune_report(model.name, out, args, before, after, losses, minutes, training.describe_checked(checked))
+    (Path(out) / "tune_report.md").write_text(report, encoding="utf-8")
     print("\n" + report)
 
 
-def finetune_report(base, out, args, before, after, losses, minutes, checked):
+def tune_report(base, out, args, before, after, losses, minutes, checked):
     lines = [
         f"# Fine-tuning {Path(base).name}",
         "",
@@ -266,7 +266,7 @@ def finetune_report(base, out, args, before, after, losses, minutes, checked):
         f"Epochs: {args.epochs}, learning rate: {args.lr}, backbone {'trained' if args.unfreeze_all else 'frozen'}, "
         f"seed: {args.seed}, training time: {minutes:.1f} min.",
         f"Loss per epoch: {', '.join(f'{loss:.3f}' for loss in losses)}.",
-        f"Reviewed images checked: {checked}.",
+        f"Checked images: {checked}.",
         "",
         f"Counting accuracy at confidence {args.confidence}:",
         "",
@@ -313,7 +313,7 @@ def add_model_options(parser, model=True):
 
 
 def build_parser():
-    parser = argparse.ArgumentParser(prog="entify", description="Detect, count and highlight objects in images.")
+    parser = argparse.ArgumentParser(prog="entify", description="Count and mark objects in images.")
     parser.add_argument("--version", action="version", version=f"%(prog)s {__version__}")
     commands = parser.add_subparsers(dest="command", required=True)
 
@@ -333,100 +333,100 @@ def build_parser():
         help=f"write counts per image and category to a CSV file (default file: {DEFAULT_CSV})",
     )
 
-    detect_parser = commands.add_parser(
-        "detect", parents=[input_options, csv_options, model_options],
+    count_parser = commands.add_parser(
+        "count", parents=[input_options, csv_options, model_options],
         help="detect and count objects in an image or a folder of images",
     )
-    detect_parser.set_defaults(handler=detect)
+    count_parser.set_defaults(handler=count)
 
-    highlight_parser = commands.add_parser(
-        "highlight", parents=[input_options, csv_options, model_options],
+    mark_parser = commands.add_parser(
+        "mark", parents=[input_options, csv_options, model_options],
         help="mark all objects of the chosen categories",
     )
-    highlight_parser.add_argument(
+    mark_parser.add_argument(
         "-s", "--sort", required=True, action="extend", nargs="+", metavar="CATEGORY",
-        help="one or more categories of the model to highlight, e.g. -s bird car or -s bird -s car, * selects all",
+        help="one or more categories of the model to mark, e.g. -s bird car or -s bird -s car, * selects all",
     )
-    highlight_parser.add_argument(
+    mark_parser.add_argument(
         "--print-confidence", action="store_true", help="print the confidence score next to each object"
     )
-    highlight_parser.add_argument("--dim", action="store_true", help="darken everything outside the objects")
-    highlight_parser.add_argument(
+    mark_parser.add_argument("--dim", action="store_true", help="darken everything outside the objects")
+    mark_parser.add_argument(
         "--out", type=Path, default=DEFAULT_OUT,
-        help=f"folder for the highlighted images (default: {DEFAULT_OUT})",
+        help=f"folder for the marked images (default: {DEFAULT_OUT})",
     )
-    highlight_parser.set_defaults(handler=highlight)
+    mark_parser.set_defaults(handler=mark)
 
-    evaluate_parser = commands.add_parser(
-        "evaluate", parents=[model_options], help="compare predicted counts with ground truth in COCO format"
+    compare_parser = commands.add_parser(
+        "compare", parents=[model_options], help="compare predicted counts with ground truth in COCO format"
     )
-    evaluate_parser.add_argument(
+    compare_parser.add_argument(
         "path", type=Path, nargs="?", default=DEFAULT_DATASET,
         help=f"folder with images/ and annotations.json (default: {DEFAULT_DATASET})",
     )
-    evaluate_parser.add_argument(
+    compare_parser.add_argument(
         "--thresholds", type=fraction, nargs="+", default=DEFAULT_THRESHOLDS, metavar="VALUE",
         help=f"confidence thresholds to compare (default: {' '.join(map(str, DEFAULT_THRESHOLDS))})",
     )
-    evaluate_parser.add_argument(
-        "--out", type=Path, default=DEFAULT_EVALUATION_OUT,
-        help=f"folder for tables and plots (default: {DEFAULT_EVALUATION_OUT})",
+    compare_parser.add_argument(
+        "--out", type=Path, default=DEFAULT_COMPARISON_OUT,
+        help=f"folder for tables and plots (default: {DEFAULT_COMPARISON_OUT})",
     )
-    evaluate_parser.set_defaults(handler=evaluate)
+    compare_parser.set_defaults(handler=compare)
 
-    review_parser = commands.add_parser(
-        "review", parents=[input_options, model_options],
+    check_parser = commands.add_parser(
+        "check", parents=[input_options, model_options],
         help="check and correct the detections in a browser, saved as COCO annotations",
     )
-    review_parser.add_argument(
+    check_parser.add_argument(
         "-s", "--sort", action="extend", nargs="+", metavar="CATEGORY",
         help="only check these categories, e.g. -s person: the checkbox then means all objects of these categories "
              "are checked, and only they are shown at first (default: all categories)",
     )
-    review_parser.add_argument(
+    check_parser.add_argument(
         "--out", type=Path, metavar="FOLDER",
-        help=f"folder for annotations.json (default: {DEFAULT_REVIEW_DIR}/<name of PATH>)",
+        help=f"folder for annotations.json (default: {DEFAULT_CHECK_DIR}/<name of PATH>)",
     )
-    review_parser.add_argument("--port", type=int, default=8123, help="local port of the web app (default: 8123)")
-    review_parser.add_argument("--no-browser", action="store_true", help="do not open the browser automatically")
-    review_parser.set_defaults(handler=review)
+    check_parser.add_argument("--port", type=int, default=8123, help="local port of the web app (default: 8123)")
+    check_parser.add_argument("--no-browser", action="store_true", help="do not open the browser automatically")
+    check_parser.set_defaults(handler=check)
 
-    finetune_parser = commands.add_parser(
-        "finetune", parents=[model_options],
-        help="fine-tune an object detector on the corrections from entify review",
+    tune_parser = commands.add_parser(
+        "tune", parents=[model_options],
+        help="fine-tune an object detector on the corrections from entify check",
     )
-    finetune_parser.add_argument("path", type=Path, help="review folder with annotations.json")
-    finetune_parser.add_argument(
+    tune_parser.add_argument("path", type=Path, help="check folder with annotations.json")
+    tune_parser.add_argument(
         "-c", "--confidence", type=fraction, default=0.5,
         help="confidence used for the before/after counting check (default: 0.5)",
     )
-    finetune_parser.add_argument("--epochs", type=int, default=5, help="passes over the training images (default: 5)")
-    finetune_parser.add_argument("--lr", type=float, default=1e-5, help="learning rate (default: 1e-5)")
-    finetune_parser.add_argument(
+    tune_parser.add_argument("--epochs", type=int, default=5, help="passes over the training images (default: 5)")
+    tune_parser.add_argument("--lr", type=float, default=1e-5, help="learning rate (default: 1e-5)")
+    tune_parser.add_argument(
         "--mix-coco", type=int, default=50, metavar="COUNT",
         help="COCO images mixed into training so the model keeps its other categories (default: 50)",
     )
-    finetune_parser.add_argument(
+    tune_parser.add_argument(
         "--check-coco", type=int, default=20, metavar="COUNT",
         help="further COCO images for the before/after check (default: 20)",
     )
-    finetune_parser.add_argument(
+    tune_parser.add_argument(
         "--coco", type=Path, default=DEFAULT_DATASET,
         help=f"COCO-format dataset to take those images from (default: {DEFAULT_DATASET})",
     )
-    finetune_parser.add_argument(
+    tune_parser.add_argument(
         "--val-split", type=fraction, default=0.2,
-        help="share of reviewed images held out for the check (default: 0.2)",
+        help="share of checked images held out for the before/after check (default: 0.2)",
     )
-    finetune_parser.add_argument("--seed", type=int, default=0, help="seed for splitting and shuffling (default: 0)")
-    finetune_parser.add_argument(
+    tune_parser.add_argument("--seed", type=int, default=0, help="seed for splitting and shuffling (default: 0)")
+    tune_parser.add_argument(
         "--unfreeze-all", action="store_true", help="also train the pretrained backbone (slower, needs more data)",
     )
-    finetune_parser.add_argument(
+    tune_parser.add_argument(
         "--out", type=Path, metavar="FOLDER",
         help="folder for the new model (default: models/<model>_ft<N>)",
     )
-    finetune_parser.set_defaults(handler=finetune)
+    tune_parser.set_defaults(handler=tune)
     return parser
 
 

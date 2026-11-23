@@ -4,8 +4,8 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "entify"
-version = "0.4.9"
-description = "Detect, count and highlight objects in images with pretrained models"
+version = "0.5.0"
+description = "Count and mark objects in images with pretrained models"
 readme = "README.md"
 license = "MIT"
 license-files = ["LICENSE"]
@@ -23,7 +23,7 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-review = ["fastapi", "uvicorn"]
+check = ["fastapi", "uvicorn"]
 
 [project.scripts]
 entify = "entify.cli:main"
@@ -32,4 +32,4 @@ entify = "entify.cli:main"
 where = ["src"]
 
 [tool.setuptools.package-data]
-entify = ["review/static/*"]
+entify = ["check/static/*"]

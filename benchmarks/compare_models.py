@@ -1,7 +1,7 @@
 """Compare models on one category (default: person) with the original COCO annotations as ground truth.
 
 The images come from COCO val2017 and leave out every image a model could have been trained or checked on: both
-COCO subsets of this repository (reviewed and mixed into fine-tuning) and every image listed in a fine-tuned model's
+COCO subsets of this repository (checked and mixed into fine-tuning) and every image listed in a fine-tuned model's
 entify.json.
 """
 import argparse

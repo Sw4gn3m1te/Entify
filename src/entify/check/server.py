@@ -11,21 +11,21 @@ from PIL import Image, ImageOps
 from pydantic import BaseModel
 
 from entify.images import load_image
-from entify.review.snap import BoxSnapper, Cancelled
-from entify.review.store import ReviewStore
+from entify.check.snap import BoxSnapper, Cancelled
+from entify.check.store import CheckStore
 
 STATIC_DIR = Path(__file__).parent / "static"
 
 
-class ReviewObject(BaseModel):
+class CheckObject(BaseModel):
     box: list[float]
     category: str
     source: str = "manual"
     score: float | None = None
 
 
-class ReviewUpdate(BaseModel):
-    objects: list[ReviewObject]
+class CheckUpdate(BaseModel):
+    objects: list[CheckObject]
     complete: bool = False
 
 
@@ -75,8 +75,8 @@ class Preparer:
 
 
 def create_app(paths, model, find_objects, store, snapper, scope=None):
-    """The review app. scope: categories this review checks (entify review -s), None for all categories."""
-    app = FastAPI(title="Entify review")
+    """The check app. scope: categories this check covers (entify check -s), None for all categories."""
+    app = FastAPI(title="Entify check")
     model_lock = threading.Lock()
     proposals = {}
     sizes = {index: image_size(path) for index, path in enumerate(paths)}
@@ -97,7 +97,7 @@ def create_app(paths, model, find_objects, store, snapper, scope=None):
         saved = store.get(path)
         return {
             "id": index, "name": path.name, "width": sizes[index][0], "height": sizes[index][1],
-            "reviewed": saved is not None, "complete": checked(saved),
+            "saved": saved is not None, "complete": checked(saved),
         }
 
     def detect(image_id):
@@ -127,7 +127,7 @@ def create_app(paths, model, find_objects, store, snapper, scope=None):
 
     if paths:
         # The detector's first call takes several seconds longer than the others, so it runs on the first image that
-        # has no saved review yet, then SAM is loaded, before the browser asks for anything.
+        # has nothing saved yet, then SAM is loaded, before the browser asks for anything.
         unsaved = next((index for index, path in enumerate(paths) if store.get(path) is None), None)
         preparer.want(([lambda: detect(unsaved)] if unsaved is not None else []) + [snapper.load])
 
@@ -163,7 +163,7 @@ def create_app(paths, model, find_objects, store, snapper, scope=None):
         return result
 
     @app.put("/api/images/{image_id}/annotations")
-    def save(image_id: int, update: ReviewUpdate):
+    def save(image_id: int, update: CheckUpdate):
         path = image_path(image_id)
         objects = [item.model_dump() for item in update.objects]
         saved = store.get(path)
@@ -189,13 +189,13 @@ def create_app(paths, model, find_objects, store, snapper, scope=None):
     return app
 
 
-def run_review(paths, model, find_objects, out_dir, port=8123, open_browser=True, verbose=False, scope=None):
+def run_check(paths, model, find_objects, out_dir, port=8123, open_browser=True, verbose=False, scope=None):
     import uvicorn
 
-    store = ReviewStore(out_dir, model.selectable_categories, model.name)
+    store = CheckStore(out_dir, model.selectable_categories, model.name)
     app = create_app(paths, model, find_objects, store, BoxSnapper(verbose), scope=scope)
     url = f"http://127.0.0.1:{port}/"
-    print(f"Review {len(paths)} images at {url}  (corrections are saved to {store.path}, stop with Ctrl+C)")
+    print(f"Check {len(paths)} images at {url}  (corrections are saved to {store.path}, stop with Ctrl+C)")
     if open_browser:
         threading.Timer(1.0, webbrowser.open, [url]).start()
     uvicorn.run(app, host="127.0.0.1", port=port, log_level="warning")

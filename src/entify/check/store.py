@@ -5,12 +5,12 @@ from pathlib import Path
 ANNOTATIONS_FILE = "annotations.json"
 
 
-class ReviewStore:
-    """Reviewed images and their objects, saved as a COCO annotation file.
+class CheckStore:
+    """Checked images and their objects, saved as a COCO annotation file.
 
-    Images use absolute paths as file_name, so `entify evaluate REVIEW_DIR` and `entify finetune REVIEW_DIR` can find
+    Images use absolute paths as file_name, so `entify compare CHECK_DIR` and `entify tune CHECK_DIR` can find
     them. Extra fields: images have "entify_complete" (every object in the image was checked) and "entify_checked" (the
-    categories whose objects were all checked, from `entify review -s`), annotations have "entify_source" (model,
+    categories whose objects were all checked, from `entify check -s`), annotations have "entify_source" (model,
     adjusted, manual or snapped).
     """
 
@@ -76,7 +76,7 @@ class ReviewStore:
                     annotation["score"] = round(item["score"], 4)
                 annotations.append(annotation)
         coco = {
-            "info": {"description": f"Entify review with model {self.model_name}", "date_created": date.today().isoformat()},
+            "info": {"description": f"Entify check with model {self.model_name}", "date_created": date.today().isoformat()},
             "images": images,
             "annotations": annotations,
             "categories": [{"id": index, "name": name} for name, index in category_ids.items()],

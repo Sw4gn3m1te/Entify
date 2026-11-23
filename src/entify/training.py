@@ -11,7 +11,7 @@ from entify.images import load_image
 from entify.models.base import resize
 from entify.models.labels import COCO_CLASSES
 from entify.models.loading import MODEL_DIR, SETTINGS_FILE
-from entify.review.store import ANNOTATIONS_FILE
+from entify.check.store import ANNOTATIONS_FILE
 
 
 class Sample:
@@ -41,14 +41,14 @@ def read_coco(path):
     return coco, objects
 
 
-def reviewed_samples(review_dir):
-    """Reviewed images that are fully checked, or checked for some categories (entify review -s).
+def checked_samples(check_dir):
+    """Images that are fully checked, or checked for some categories (entify check -s).
 
     An object nobody marked would teach the model that it is background. On an image checked only for some
-    categories, the objects of the other categories are therefore the model's own detections as the review saved
+    categories, the objects of the other categories are therefore the model's own detections as the check saved
     them: pseudo-labels that keep the model as it was for those categories, while the checked ones are corrected.
     """
-    coco, objects = read_coco(Path(review_dir) / ANNOTATIONS_FILE)
+    coco, objects = read_coco(Path(check_dir) / ANNOTATIONS_FILE)
     return [
         Sample(image["file_name"], objects[image["id"]],
                None if image.get("entify_complete") else image.get("entify_checked"))
@@ -68,7 +68,7 @@ def describe_checked(samples):
 def coco_samples(dataset, count, seed, exclude=()):
     """Random images from a COCO-format dataset (data/coco_subset), mixed in so the model keeps the other categories.
 
-    exclude: file names to leave out, e.g. the reviewed images, so none is trained on both its review and COCO's labels.
+    exclude: file names to leave out, e.g. the checked images, so none is trained on both your labels and COCO's.
     """
     dataset = Path(dataset)
     exclude = set(exclude)
@@ -148,7 +148,7 @@ def progress_bar(steps):
     return ProgressBar()
 
 
-def finetune(model, train, epochs, learning_rate, freeze_backbone, seed):
+def tune(model, train, epochs, learning_rate, freeze_backbone, seed):
     """Fine-tune a KerasDetector in place on the training samples."""
     import keras
 
@@ -176,7 +176,7 @@ def finetune(model, train, epochs, learning_rate, freeze_backbone, seed):
     return [float(loss) for loss in history.history["loss"]]
 
 
-def save_finetuned(model, out_dir, settings):
+def save_tuned(model, out_dir, settings):
     model.restore_decoder()
     model.task.save_to_preset(str(out_dir))
     model.configure_decoder()

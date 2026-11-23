@@ -49,7 +49,7 @@ class BoxSnapper:
     """Tightens a rough box around the object inside it with Segment Anything (SAM, KerasHub).
 
     SAM's image encoder takes about 10 seconds per image on a CPU, so its result is cached per image and only the
-    cheap prompt encoder and mask decoder (well under a second) run for each box. The review server encodes images in
+    cheap prompt encoder and mask decoder (well under a second) run for each box. The check server encodes images in
     the background while they are being looked at, so the first snap on an image usually finds the encoding ready.
     Thread-safe: one image is encoded at a time, snaps on encoded images never wait for that, and an encoding stops
     as soon as another image becomes the focus (see focus()).

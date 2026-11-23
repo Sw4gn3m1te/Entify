@@ -42,7 +42,7 @@ h1 { font-size: 16px; margin: 0 0 8px; }
 #images li:hover { background: #2b2e34; }
 #images li.current { background: #3a3d45; }
 #images li::before { content: "○ "; color: var(--muted); }
-#images li.reviewed::before { content: "◐ "; color: var(--accent); }
+#images li.saved::before { content: "◐ "; color: var(--accent); }
 #images li.complete::before { content: "● "; color: var(--ok); }
 
 main { display: grid; grid-template-rows: auto 1fr auto; min-width: 0; }

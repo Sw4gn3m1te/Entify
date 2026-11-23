@@ -43,7 +43,7 @@ def predicted_pairs(predictions, threshold, class_names):
     ]
 
 
-def evaluate(truth_pairs, predictions, thresholds, class_names):
+def compare(truth_pairs, predictions, thresholds, class_names):
     images, categories = list(predictions), list(class_names)
     true = count_grid(truth_pairs, images, categories)
     summary, by_category, predicted_grids = [], [], {}

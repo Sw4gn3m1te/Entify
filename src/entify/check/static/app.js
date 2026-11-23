@@ -36,7 +36,7 @@ const state = {
 
 function loadSetting(name, fallback) {
   try {
-    const value = localStorage.getItem(`entify-review:${name}`);
+    const value = localStorage.getItem(`entify-check:${name}`);
     return value === null ? fallback : JSON.parse(value);
   } catch {
     return fallback;
@@ -45,7 +45,7 @@ function loadSetting(name, fallback) {
 
 function storeSetting(name, value) {
   try {
-    localStorage.setItem(`entify-review:${name}`, JSON.stringify(value));
+    localStorage.setItem(`entify-check:${name}`, JSON.stringify(value));
   } catch {
     // Private windows can block storage; the setting then lasts until the page is closed.
   }
@@ -369,7 +369,7 @@ function categoryOptions(query) {
     .filter((name) => !scope.includes(name) && !recent.includes(name)).sort();
   const rest = [...all].sort().filter((name) => !scope.includes(name) && !recent.includes(name) && !inImage.includes(name));
   return [
-    ...scope.map((name) => ({ name, group: "Checked in this review" })),
+    ...scope.map((name) => ({ name, group: "Checked in this session" })),
     ...recent.map((name) => ({ name, group: "Recent" })),
     ...inImage.map((name) => ({ name, group: "In this image" })),
     ...rest.map((name) => ({ name, group: "All categories" })),
@@ -619,15 +619,15 @@ function renderList() {
     item.title = image.name;
     item.className = [
       index === state.index ? "current" : "",
-      image.complete ? "complete" : image.reviewed ? "reviewed" : "",
+      image.complete ? "complete" : image.saved ? "saved" : "",
     ].join(" ");
     item.addEventListener("click", () => openImage(index));
     list.appendChild(item);
   });
-  const reviewed = state.session.images.filter((image) => image.reviewed).length;
+  const saved = state.session.images.filter((image) => image.saved).length;
   const complete = state.session.images.filter((image) => image.complete).length;
   const scope = state.session.scope;
-  el("progress").textContent = `${reviewed} of ${state.session.images.length} reviewed, ${complete} `
+  el("progress").textContent = `${saved} of ${state.session.images.length} saved, ${complete} `
     + (scope ? `checked for ${scope.join(", ")}` : "complete");
 }
 
@@ -679,7 +679,7 @@ async function openImage(index) {
   state.dirty = false;
   el("complete").checked = state.complete;
   fitView();
-  const found = annotations.saved ? "saved review" : "model proposals";
+  const found = annotations.saved ? "saved" : "model proposals";
   const hidden = state.objects.filter((item) => !isVisible(item)).length;
   setStatus(`${state.objects.length} objects (${found})${hidden ? `, ${hidden} hidden` : ""}`);
   updateButtons();
@@ -701,7 +701,7 @@ async function init() {
   const scope = state.session.scope;
   state.recent = loadSetting("recent", []).filter((name) => categories.includes(name));
   state.category = scope ? state.recent.find((name) => scope.includes(name)) || scope[0] : state.recent[0] || categories[0];
-  // With a scope (entify review -s), only its categories are shown at first.
+  // With a scope (entify check -s), only its categories are shown at first.
   const hidden = loadSetting(hiddenKey(), scope ? categories.filter((name) => !scope.includes(name)) : []);
   state.hidden = new Set(hidden.filter((name) => categories.includes(name)));
   if (scope) {
