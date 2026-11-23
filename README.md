@@ -52,28 +52,74 @@ entify finetune REVIEW_FOLDER [options]                     # train the detector
 
 `python main.py ...` and `python -m entify ...` work the same way.
 
+### Options for all subcommands
+
 | Argument | Long form | Description |
 |---|---|---|
-| `PATH` | – | `detect`, `highlight`: path to image file or image folder |
-| `DATASET` | – | `evaluate` only: folder with `images/` and `annotations.json` (default: `data/coco_subset`) |
-| `-c` | `--confidence` | `detect`, `highlight`: minimum detection score, 0 to 1 (default: 0.5) <br> 0 = accept all detections, 1 = reject all detections  |
-| `-o` | `--overlap` | Maximum overlap (IoU) of two detections, 0 to 1 (default: 0.5) <br> 0 = allow no overlap, 1 = allow identical boxes |
-| `-s` | `--sort` | `highlight`, required: one or more categories of the model to highlight, `*` selects all (Git Bash: `'*'`) <br> `review`, optional: only check these categories (see [Reviewing detections](#reviewing-detections)) <br> `-s bird car` and `-s bird -s car` both work, quote names with spaces: `-s "cell phone"` |
 | `-m` | `--model` | KerasHub preset, model folder, `.keras` file or SavedModel (default: `dfine_small_coco`). `--preset` still works |
 | – | `--labels` | Category names for a model Entify does not know: text file with one name per line, or a JSON list |
+| `-o` | `--overlap` | Maximum overlap (IoU) of two detections, 0 to 1 (default: 0.5) <br> 0 = allow no overlap, 1 = allow identical boxes |
 | – | `--min-area` | Segmentation models: smallest region in pixels that counts as an object (default: 0.05 % of the image area) |
 | `-t` | `--tile` | Also detect in overlapping 640 px tiles to find small objects in large images (slower, box models only) |
 | – | `--sharpen` | Sharpen images before detection with an unsharp mask, optional amount (default amount: 1.0) |
-| – | `--print-confidence` | `highlight` only: print the confidence score (2 decimals) next to each object |
-| – | `--dim` | `highlight` only: darken everything outside the objects |
-| – | `--thresholds` | `evaluate` only: confidence thresholds to compare (default: `0.3 0.4 0.5 0.6 0.7 0.8`) |
-| – | `--csv` | `detect`, `highlight`: write results to a CSV file, only when given (default file: `outputs/results.csv`) |
-| – | `--out` | `highlight`: folder for the highlighted images (default: `outputs`) <br> `evaluate`: folder for tables and plots (default: `outputs/evaluation`) <br> `review`: folder for `annotations.json` (default: `reviews/<name of PATH>`) |
-| – | `--port` | `review` only: local port of the web app (default: 8123) |
-| – | `--no-browser` | `review` only: do not open the browser automatically |
 | `-v` | `--verbose` | Show TensorFlow and KerasHub log messages |
 | `-h` | `--help` | Show the help message |
-| – | `--version` | Show the version |
+| – | `--version` | Show the version, without a subcommand: `entify --version` |
+
+### detect
+
+| Argument | Long form | Description |
+|---|---|---|
+| `PATH` | – | Path to image file or image folder |
+| `-c` | `--confidence` | Minimum detection score, 0 to 1 (default: 0.5) <br> 0 = accept all detections, 1 = reject all detections |
+| – | `--csv` | Write results to a CSV file, only when given (default file: `outputs/results.csv`) |
+
+### highlight
+
+| Argument | Long form | Description |
+|---|---|---|
+| `PATH` | – | Path to image file or image folder |
+| `-s` | `--sort` | Required: one or more categories of the model to highlight, `*` selects all (Git Bash: `'*'`) <br> `-s bird car` and `-s bird -s car` both work, quote names with spaces: `-s "cell phone"` |
+| `-c` | `--confidence` | Minimum detection score, 0 to 1 (default: 0.5) <br> 0 = accept all detections, 1 = reject all detections |
+| – | `--print-confidence` | Print the confidence score (2 decimals) next to each object |
+| – | `--dim` | Darken everything outside the objects |
+| – | `--csv` | Write results to a CSV file, only when given (default file: `outputs/results.csv`) |
+| – | `--out` | Folder for the highlighted images (default: `outputs`) |
+
+### evaluate
+
+| Argument | Long form | Description |
+|---|---|---|
+| `DATASET` | – | Folder with `images/` and `annotations.json` (default: `data/coco_subset`) |
+| – | `--thresholds` | Confidence thresholds to compare (default: `0.3 0.4 0.5 0.6 0.7 0.8`) |
+| – | `--out` | Folder for tables and plots (default: `outputs/evaluation`) |
+
+### review
+
+| Argument | Long form | Description |
+|---|---|---|
+| `PATH` | – | Path to image file or image folder |
+| `-s` | `--sort` | Optional: only check these categories (see [Reviewing detections](#reviewing-detections)), same form as for `highlight` |
+| `-c` | `--confidence` | Minimum detection score, 0 to 1 (default: 0.5) |
+| – | `--out` | Folder for `annotations.json` (default: `reviews/<name of PATH>`) |
+| – | `--port` | Local port of the web app (default: 8123) |
+| – | `--no-browser` | Do not open the browser automatically |
+
+### finetune
+
+| Argument | Long form | Description |
+|---|---|---|
+| `REVIEW_FOLDER` | – | Review folder with `annotations.json` (see [Fine-tuning on your corrections](#fine-tuning-on-your-corrections)) |
+| `-c` | `--confidence` | Confidence used for the before/after counting check (default: 0.5) |
+| – | `--epochs` | Passes over the training images (default: 5) |
+| – | `--lr` | Learning rate (default: 1e-5) |
+| – | `--mix-coco` | Number of COCO images mixed into training so the model keeps its other categories (default: 50) |
+| – | `--check-coco` | Number of further COCO images for the before/after check (default: 20) |
+| – | `--coco` | COCO-format dataset to take those images from (default: `data/coco_subset`) |
+| – | `--val-split` | Share of reviewed images held out for the check, 0 to 1 (default: 0.2) |
+| – | `--seed` | Seed for splitting and shuffling (default: 0) |
+| – | `--unfreeze-all` | Also train the pretrained backbone (slower, needs more data) |
+| – | `--out` | Folder for the new model (default: `models/<model>_ft<N>`) |
 
 ---
 
