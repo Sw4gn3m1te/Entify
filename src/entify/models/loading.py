@@ -6,6 +6,7 @@ from pathlib import Path
 
 from entify.models.labels import builtin_labels, read_labels
 from entify.quiet import silence_library_logs, silenced_stderr
+from entify.storage import storage_dir
 
 DEFAULT_MODEL = "dfine_small_coco"
 SETTINGS_FILE = "entify.json"
@@ -16,15 +17,7 @@ class ModelError(Exception):
     pass
 
 
-def model_dir():
-    # Keep the weights in the project's models/ folder when running from the source tree, otherwise in the user's cache.
-    project_root = Path(__file__).resolve().parents[3]
-    if (project_root / "pyproject.toml").is_file():
-        return project_root / "models"
-    return Path.home() / ".cache" / "entify" / "models"
-
-
-MODEL_DIR = model_dir()
+MODEL_DIR = storage_dir("models")
 
 
 def local_preset(preset):

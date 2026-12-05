@@ -6,13 +6,12 @@ import numpy as np
 from tqdm import tqdm
 
 from entify import __version__
-from entify import comparison
-from entify.counting import count_by_category, totals
+from entify.cube.paths import POOL_FILE
+from entify.cube.pool import PoolError, write_pool
+from entify.cube.settings import TrainSettings
 from entify.images import find_images, load_image, save_image
-from entify.marking import render
 from entify.models import DEFAULT_MODEL, ModelError, load_model
-from entify.sharpening import sharpen
-from entify.tiling import detect_tiled
+from entify.storage import PROJECT_ROOT
 
 DEFAULT_CSV = Path("outputs/results.csv")
 DEFAULT_OUT = Path("outputs")
@@ -65,6 +64,9 @@ def image_paths(args):
 
 
 def find_objects(model, image, args):
+    from entify.sharpening import sharpen
+    from entify.tiling import detect_tiled
+
     if args.sharpen:
         image = sharpen(image, args.sharpen)
     return detect_tiled(model, image, args.overlap) if args.tile else model.detect(image)
@@ -84,6 +86,8 @@ def predict_dataset(model, dataset, files, args, thresholds):
 
 
 def process_images(args, model, paths, handle_image):
+    from entify.counting import count_by_category
+
     results = {}
     for n, path in enumerate(progress(paths), 1):
         image = load_image(path)
@@ -100,6 +104,8 @@ def save_csv(counts, path):
 
 
 def count(args):
+    from entify.counting import totals
+
     paths = image_paths(args)
     model = open_model(args, args.confidence)
     counts = process_images(args, model, paths, lambda path, image, detections: f"{len(detections.labels)} objects")
@@ -109,6 +115,8 @@ def count(args):
 
 
 def mark(args):
+    from entify.marking import render
+
     paths = image_paths(args)
     model = open_model(args, args.confidence)
     all_sorts = ALL_SORTS in args.sort
@@ -131,6 +139,8 @@ def mark(args):
 
 
 def compare(args):
+    from entify import comparison
+
     truth, files = comparison.load_ground_truth(args.path / "annotations.json")
     thresholds = sorted(set(args.thresholds))
     model = open_model(args, thresholds[0])
@@ -167,6 +177,7 @@ def check(args):
 
 
 def count_accuracy(model, samples, args):
+    from entify import comparison
     from entify.training import ground_truth_pairs
 
     predictions = {}
@@ -280,6 +291,93 @@ def tune_report(base, out, args, before, after, losses, minutes, checked):
     lines += ["", "MAE: mean absolute counting error per image, lower is better. On images checked only for some "
               "categories, only those categories are counted."]
     return "\n".join(lines) + "\n"
+
+
+def pool(args):
+    try:
+        result = write_pool(args.database, args.out)
+    except PoolError as error:
+        raise SystemExit(f"entify: {error}")
+    print(f"{len(result['cards'])} cards in the learn pool from {len(result['cubes'])} cubes "
+          f"and {len(result['key_dates'])} key dates, written to {args.out}")
+    for cube in result["cubes"]:
+        slug = cube["slug"]
+        in_history = sum(slug in card["cubes"] for card in result["cards"])
+        current = sum(slug in card["current"] for card in result["cards"])
+        print(f"  {slug}: {in_history} cards over its history, {current} now")
+    missing = sum(not card["set_code"] for card in result["cards"])
+    if missing:
+        print(f"{missing} cards have no printing details in the database (see the warnings above)")
+
+
+def learn(args):
+    try:
+        from entify.cube.learn import learn as learn_model
+    except ModuleNotFoundError as error:
+        raise SystemExit(f'entify: {error}. Learning needs extra packages: pip install -e ".[cube]" '
+                         "(for AMD GPUs on Windows see scripts/install_rocm_torch.ps1)")
+    from entify.cube.scryfall import fetch_card_images
+
+    if not args.no_fetch:
+        manifest = fetch_card_images(args.pool)
+        fallbacks = sum(entry["lang"] != "de" for entry in manifest.values())
+        print(f"{len(manifest)} card images ready, {fallbacks} of them English fallbacks")
+    height, width = args.size
+    settings = TrainSettings(
+        height=height, width=width, batch=args.batch, steps=args.steps, head_epochs=args.head_epochs,
+        tune_epochs=args.tune_epochs, head_lr=args.head_lr, backbone_lr=args.backbone_lr, seed=args.seed,
+        device=args.device or "",
+    )
+    try:
+        out, files = learn_model(settings, args.pool, args.out)
+    except ValueError as error:
+        raise SystemExit(f"entify: {error}")
+    print(f"\nModel written to {out}, report in {out / 'report.md'}")
+    for label, file in files.items():
+        print(f"  {label}: {file['size_mb']:.1f} MB, {file['latency_ms']:.1f} ms per image on one CPU thread")
+
+
+def identify(args):
+    try:
+        from entify.cube.identify import CardIdentifier, IdentifyError, latest_model
+    except ModuleNotFoundError as error:
+        raise SystemExit(f'entify: {error}. Identifying cards needs extra packages: pip install -e ".[cube]"')
+
+    try:
+        identifier = CardIdentifier(args.model or latest_model(), int8=not args.fp32)
+        mask = identifier.mask(args.cube_state) if args.cube_state else None
+    except IdentifyError as error:
+        raise SystemExit(f"entify: {error}")
+    scope = f", cards in {', '.join(args.cube_state)}" if mask is not None else ""
+    print(f"Model {identifier.model_dir}{scope}")
+    for path in image_paths(args):
+        print(f"\n{path.name}:")
+        for rank, (probability, card) in enumerate(identifier.identify(load_image(path), args.top, mask), 1):
+            print(f"  {rank}. {probability:6.1%}  {card['name']}  ({card['scryfall_id']})")
+
+
+def positive(text):
+    value = int(text)
+    if value < 1:
+        raise argparse.ArgumentTypeError(f"{text} is not at least 1")
+    return value
+
+
+def shown(path):
+    try:
+        return path.relative_to(PROJECT_ROOT).as_posix()
+    except ValueError:
+        return path
+
+
+def card_size(text):
+    try:
+        height, width = (int(value) for value in text.lower().split("x"))
+    except ValueError:
+        raise argparse.ArgumentTypeError(f"{text} is not a size like 448x320")
+    if height % 32 or width % 32:
+        raise argparse.ArgumentTypeError(f"{text}: height and width must be multiples of 32")
+    return height, width
 
 
 def add_model_options(parser, model=True):
@@ -427,6 +525,77 @@ def build_parser():
         help="folder for the new model (default: models/<model>_ft<N>)",
     )
     tune_parser.set_defaults(handler=tune)
+
+    pool_parser = commands.add_parser(
+        "pool", help="collect the cards a cube classifier learns from the history of a cube app database",
+    )
+    pool_parser.add_argument(
+        "database", type=Path,
+        help="cube.sqlite of the cube app, opened read-only; use a copy or stop the app first",
+    )
+    pool_parser.add_argument(
+        "-o", "--out", type=Path, default=POOL_FILE, help=f"pool file to write (default: {shown(POOL_FILE)})",
+    )
+    pool_parser.set_defaults(handler=pool)
+
+    defaults = TrainSettings()
+    learn_parser = commands.add_parser(
+        "learn", help="train a card classifier for the cube pool from German card images (downloaded from Scryfall)",
+    )
+    learn_parser.add_argument(
+        "--pool", type=Path, default=POOL_FILE, help=f"pool file from entify pool (default: {shown(POOL_FILE)})",
+    )
+    learn_parser.add_argument(
+        "--size", type=card_size, default=(defaults.height, defaults.width), metavar="HxW",
+        help=f"model input size, multiples of 32 (default: {defaults.height}x{defaults.width})",
+    )
+    learn_parser.add_argument(
+        "--batch", type=int, default=defaults.batch, help=f"batch size (default: {defaults.batch})",
+    )
+    learn_parser.add_argument(
+        "--steps", type=int, default=defaults.steps, help=f"batches per epoch (default: {defaults.steps})",
+    )
+    learn_parser.add_argument(
+        "--head-epochs", type=int, default=defaults.head_epochs,
+        help=f"epochs that train only the embedding neck and class head (default: {defaults.head_epochs})",
+    )
+    learn_parser.add_argument(
+        "--tune-epochs", type=int, default=defaults.tune_epochs,
+        help=f"epochs that also train the upper backbone (default: {defaults.tune_epochs})",
+    )
+    learn_parser.add_argument(
+        "--head-lr", type=float, default=defaults.head_lr,
+        help=f"learning rate of the head (default: {defaults.head_lr})",
+    )
+    learn_parser.add_argument(
+        "--backbone-lr", type=float, default=defaults.backbone_lr,
+        help=f"learning rate while fine-tuning the backbone (default: {defaults.backbone_lr})",
+    )
+    learn_parser.add_argument(
+        "--seed", type=int, default=defaults.seed, help=f"training seed (default: {defaults.seed})",
+    )
+    learn_parser.add_argument("--device", help="torch device, e.g. cuda or cpu (default: the GPU if available)")
+    learn_parser.add_argument("--no-fetch", action="store_true", help="use the card images already downloaded")
+    learn_parser.add_argument(
+        "--out", type=Path, metavar="FOLDER", help="folder for the model (default: models/cube_<N>)",
+    )
+    learn_parser.set_defaults(handler=learn)
+
+    identify_parser = commands.add_parser(
+        "identify", help="identify cube cards in photos with a model from entify learn",
+    )
+    identify_parser.add_argument("path", type=Path, help="image file or folder of images, each showing one card")
+    identify_parser.add_argument(
+        "-m", "--model", type=Path, metavar="FOLDER", help="model folder (default: the newest models/cube_<N>)",
+    )
+    identify_parser.add_argument("--top", type=positive, default=5, help="number of candidates to show (default: 5)")
+    identify_parser.add_argument(
+        "--cube-state", action="append", metavar="SLUG",
+        help="only consider cards in the current state of this cube, e.g. main (slug from the model's pool.json); "
+             "repeat for several cubes",
+    )
+    identify_parser.add_argument("--fp32", action="store_true", help="use the float model instead of the int8 one")
+    identify_parser.set_defaults(handler=identify)
     return parser
 
 
