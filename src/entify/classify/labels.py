@@ -3,10 +3,10 @@ import re
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from PIL import Image, ImageOps
+from PIL import Image
 
 from entify.classify.mask import crop_box
-from entify.images import find_images
+from entify.images import find_images, open_upright
 
 CROPPED_TAG = "cropped"
 
@@ -55,20 +55,16 @@ def fit_to_input(image, height, width):
     return image.resize((width, height), Image.Resampling.BILINEAR)
 
 
-def load_upright(path):
-    with Image.open(path) as image:
-        return ImageOps.exif_transpose(image).convert("RGB")
-
-
 def load_crop(path, mask):
     """An image as the model gets it: as it is if tagged cropped, else the mask's crop of the camera frame."""
-    image = load_upright(path)
+    image = open_upright(path)
     return image if is_cropped(path) else image.crop(crop_box(mask, image.width, image.height))
 
 
 @dataclass
 class LabelledImages:
     labels: list
+    folder: Path
     paths: list = field(default_factory=list)
     classes: list = field(default_factory=list)
     empty: list = field(default_factory=list)
@@ -82,7 +78,7 @@ def labelled_images(labels, folder, split=""):
     if not folder.is_dir():
         raise ValueError(f"{folder} is not a folder")
     subfolders = {path.name.casefold(): path for path in folder.iterdir() if path.is_dir()}
-    found = LabelledImages(labels)
+    found = LabelledImages(labels, folder)
     for class_index, label in enumerate(labels):
         label_folder = subfolders.pop(folder_name(label, split).casefold(), None)
         paths = find_images(label_folder) if label_folder else []

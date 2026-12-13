@@ -1,10 +1,11 @@
-import json
 from collections import Counter
 
 import numpy as np
 import pandas as pd
 from matplotlib.figure import Figure
 from scipy.stats import pearsonr
+
+from entify.coco import read_coco
 
 SURFACE = "#fcfcfb"
 PRIMARY_INK = "#0b0b0b"
@@ -16,14 +17,10 @@ SERIES = ("#2a78d6", "#eb6834")
 
 
 def load_ground_truth(annotation_path):
-    coco = json.loads(annotation_path.read_text(encoding="utf-8"))
-    names = {category["id"]: category["name"] for category in coco["categories"]}
+    """(image file name, category name) per object, and the sorted file names."""
+    coco, objects = read_coco(annotation_path)
     files = {image["id"]: image["file_name"] for image in coco["images"]}
-    pairs = [
-        (files[annotation["image_id"]], names[annotation["category_id"]])
-        for annotation in coco["annotations"]
-        if not annotation["iscrowd"]
-    ]
+    pairs = [(files[image_id], name) for image_id, found in objects.items() for name, *_ in found]
     return pairs, sorted(files.values())
 
 

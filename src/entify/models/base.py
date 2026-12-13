@@ -80,3 +80,16 @@ def resize(image, size, resample=Image.BILINEAR):
     # Resize without cropping: KerasHub preprocessors would center-crop model inputs to a square.
     height, width = size
     return np.asarray(Image.fromarray(image).resize((width, height), resample))
+
+
+def letterbox(image, size):
+    """The image scaled to fit size (height, width) with its aspect ratio kept, zero-padded at the bottom and right.
+
+    Returns the float32 array, the (height, width) of the scaled image inside it and the scale.
+    """
+    target_height, target_width = size
+    scale = min(target_height / image.shape[0], target_width / image.shape[1])
+    height, width = max(1, round(image.shape[0] * scale)), max(1, round(image.shape[1] * scale))
+    padded = np.zeros((target_height, target_width, 3), dtype=np.float32)
+    padded[:height, :width] = resize(image, (height, width))
+    return padded, (height, width), scale

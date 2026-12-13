@@ -8,3 +8,20 @@ def storage_dir(name):
     if (PROJECT_ROOT / "pyproject.toml").is_file():
         return PROJECT_ROOT / name
     return Path.home() / ".cache" / "entify" / name
+
+
+DATA_DIR = storage_dir("data")
+MODELS_DIR = storage_dir("models")
+
+
+def folder_number(path, prefix):
+    """N of a folder named <prefix>N, else None."""
+    name = Path(path).name
+    number = name[len(prefix):]
+    return int(number) if name.startswith(prefix) and number.isdigit() else None
+
+
+def next_numbered_dir(parent, prefix):
+    """parent/<prefix>N with N one above the highest number in use."""
+    numbers = [folder_number(path, prefix) for path in Path(parent).glob(f"{prefix}*")]
+    return Path(parent) / f"{prefix}{max((n for n in numbers if n is not None), default=0) + 1}"

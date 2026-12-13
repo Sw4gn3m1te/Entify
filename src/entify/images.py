@@ -4,6 +4,8 @@ import numpy as np
 from PIL import Image, ImageOps
 
 IMAGE_SUFFIXES = {".jpg", ".jpeg", ".png", ".bmp", ".tif", ".tiff", ".webp"}
+EXIF_ORIENTATION = 0x0112
+TRANSPOSED_ORIENTATIONS = (5, 6, 7, 8)
 
 
 def find_images(path):
@@ -15,9 +17,25 @@ def find_images(path):
     raise FileNotFoundError(f"No such file or directory: {path}")
 
 
+def open_upright(source):
+    """An image file (path or file object) as an RGB PIL image, turned upright by its EXIF orientation."""
+    with Image.open(source) as image:
+        return ImageOps.exif_transpose(image).convert("RGB")
+
+
 def load_image(path):
+    return np.asarray(open_upright(path))
+
+
+def orientation(image):
+    return image.getexif().get(EXIF_ORIENTATION, 1)
+
+
+def upright_size(path):
+    """(width, height) after EXIF rotation, without decoding the pixels."""
     with Image.open(path) as image:
-        return np.asarray(ImageOps.exif_transpose(image).convert("RGB"))
+        width, height = image.size
+        return (height, width) if orientation(image) in TRANSPOSED_ORIENTATIONS else (width, height)
 
 
 def save_image(figure, path):

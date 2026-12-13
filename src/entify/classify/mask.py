@@ -139,7 +139,10 @@ def mask_to_dict(mask):
 
 
 def stored_mask(data):
-    """The Mask of mask_to_dict's output."""
+    """The Mask of mask_to_dict's output; None, as in models and training states of entify 0.6, is the card mask
+    all of them used."""
+    if data is None:
+        return load_mask(DEFAULT_MASK)
     return mask_from_dict(data, data.get("name", "custom"))
 
 

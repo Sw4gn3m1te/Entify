@@ -1,26 +1,18 @@
 import { Camera } from '/common/camera.js';
+import { $, postBlob, requestJson, showStatus as status, sleep } from '/common/page.js';
 import { Suggestions } from '/common/suggest.js';
 
 const STORE_KEY = 'entify-test';
-const CAMERA_KEY = 'entify-photos-camera';
 const FRAME_QUALITY = 0.85;
 const TOP = 3;
-const IDLE_MS = 300;
 const RETRY_MS = 1000;
 
-const $ = (id) => document.getElementById(id);
-const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 const state = { last: null };
 
 const suggestions = new Suggestions({ input: $('label'), list: $('suggestions'), onSelect: changeLabel });
 const camera = new Camera({
-  video: $('video'), guide: $('guide'), select: $('camera-select'), storageKey: CAMERA_KEY, onUnavailable: showUnavailable,
+  video: $('video'), guide: $('guide'), select: $('camera-select'), onUnavailable: showUnavailable,
 });
-
-function status(text, error = false) {
-  $('status').textContent = text;
-  $('status').classList.toggle('error', error);
-}
 
 function showUnavailable(reason) {
   $('camera').hidden = true;
@@ -67,22 +59,10 @@ function render(result) {
   $('times').replaceChildren(...textCells('td', result.models.map((model) => `${Math.round(model.ms)} ms`)));
 }
 
-async function predict(blob) {
-  const response = await fetch('/api/predict', { method: 'POST', headers: { 'Content-Type': 'image/jpeg' }, body: blob });
-  const result = await response.json();
-  if (!response.ok) throw new Error(result.error ?? response.statusText);
-  return result;
-}
-
 async function scan() {
-  for (;;) {
-    const blob = document.hidden || !camera.ready ? null : await camera.capture($('canvas'), FRAME_QUALITY);
-    if (!blob) {
-      await sleep(IDLE_MS);
-      continue;
-    }
+  for await (const blob of camera.frames($('canvas'), FRAME_QUALITY)) {
     try {
-      render(await predict(blob));
+      render(await postBlob('/api/predict', blob));
       status('');
     } catch (error) {
       status(`Prediction failed: ${error.message}`, true);
@@ -93,7 +73,7 @@ async function scan() {
 
 async function start() {
   $('label').value = localStorage.getItem(STORE_KEY) ?? '';
-  const session = await (await fetch('/api/session')).json();
+  const session = await requestJson('/api/session');
   suggestions.labels = session.labels;
   camera.setMask(session.mask);
   $('names').replaceChildren(...textCells('th', session.models));

@@ -1,19 +1,7 @@
-import io
 import threading
 import time
 
 import numpy as np
-from PIL import Image, ImageOps
-
-MAX_FRAME_SIDE = 1920
-
-
-def read_frame(data):
-    """A camera frame sent by a page, at most MAX_FRAME_SIDE pixels wide and high; raises OSError if it is no image."""
-    with Image.open(io.BytesIO(data)) as image:
-        image = ImageOps.exif_transpose(image).convert("RGB")
-    image.thumbnail((MAX_FRAME_SIDE, MAX_FRAME_SIDE), Image.Resampling.BILINEAR)
-    return image
 
 
 class Recognizer:

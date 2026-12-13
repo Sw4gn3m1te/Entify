@@ -1,17 +1,16 @@
 import json
-from dataclasses import asdict, fields, replace
+from dataclasses import asdict, dataclass, fields, replace
 from pathlib import Path
 
 import torch
 
 from entify.classify.augment import PhotoAugmenter
-from entify.classify.export import FP32_FILE, INT8_FILE, export_model, measure_files, next_model_dir
+from entify.classify.export import export_model, measure_files
 from entify.classify.labels import is_cropped, labelled_images, read_labels
-from entify.classify.mask import DEFAULT_MASK, load_mask, mask_to_dict, stored_mask
-from entify.classify.paths import MODEL_DIR
+from entify.classify.mask import DEFAULT_MASK, Mask, load_mask, mask_to_dict, stored_mask
+from entify.classify.paths import CHECKPOINT_FILE, FP32_FILE, INT8_FILE, METRICS_FILE, REPORT_FILE, next_model_dir
 from entify.classify.settings import Effects, TrainSettings, settings_from_dict
-from entify.classify.train import CHECKPOINT_FILE, Checkpoint, ClassSampler, image_tensors, pick_device, train, \
-    training_state
+from entify.classify.train import Checkpoint, ClassSampler, image_tensors, pick_device, train, training_state
 
 MIN_INT8_AGREEMENT = 0.98
 EFFECT_NAMES = {item.name for item in fields(Effects)}
@@ -59,46 +58,57 @@ def flat(settings):
     return {**values.pop("effects"), **values}
 
 
-def run_identity(settings, mask, data, training_dir, base):
+def run_identity(settings, mask, data, base):
     """What a run was started from, saved with its training state."""
     return {"settings": asdict(settings), "mask": mask_to_dict(mask), "labels": list(data.labels),
-            "images": [Path(path).relative_to(training_dir).as_posix() for path in data.paths],
+            "images": [Path(path).relative_to(data.folder).as_posix() for path in data.paths],
             "base": str(Path(base).resolve())}
 
 
+@dataclass
 class Start:
-    """What --in names: a base model for a new run, or the training state of a run to continue."""
+    """What --in names: a base model for a new run, or the training state (resume) of a run to continue."""
+    path: Path
+    base: Path
+    mask: Mask
+    settings: TrainSettings
+    resume: dict | None = None
 
-    def __init__(self, path, options, mask_name):
-        self.path = Path(path)
-        self.resume = training_state(self.path)
-        if not self.resume:
-            self.base = self.path
-            self.mask = load_mask(mask_name or DEFAULT_MASK)
-            size = {"height": self.mask.size[0], "width": self.mask.size[1]}
-            self.settings = with_options(TrainSettings(**size), options)
-            return
-        identity = self.resume["identity"]
-        self.base = Path(identity["base"])
-        # Training states of entify 0.6 have no mask; those runs used the card crop.
-        self.mask = stored_mask(identity["mask"]) if "mask" in identity else load_mask(DEFAULT_MASK)
-        self.settings = settings_from_dict(identity["settings"])
+    @classmethod
+    def open(cls, path, options, mask_name):
+        path = Path(path)
+        resume = training_state(path)
+        return cls.continued(path, resume, options, mask_name) if resume else cls.new(path, options, mask_name)
+
+    @classmethod
+    def new(cls, path, options, mask_name):
+        mask = load_mask(mask_name or DEFAULT_MASK)
+        settings = with_options(TrainSettings(height=mask.size[0], width=mask.size[1]), options)
+        return cls(path, path, mask, settings)
+
+    @classmethod
+    def continued(cls, path, resume, options, mask_name):
+        """The run of a training state with its settings and mask; of the options only device is used."""
+        identity = resume["identity"]
+        mask = stored_mask(identity.get("mask"))
+        settings = settings_from_dict(identity["settings"])
         if options.get("device"):
-            self.settings = replace(self.settings, device=options["device"])
-        stored = flat(self.settings)
+            settings = replace(settings, device=options["device"])
+        stored = flat(settings)
         ignored = [f"{key.replace('_', '-')} {value} (the run's: {stored[key]})" for key, value in options.items()
                    if key != "device" and stored.get(key) != value]
-        if mask_name and mask_name != self.mask.name:
-            ignored.insert(0, f"mask {mask_name} (the run's: {self.mask.name})")
-        print(f"Continuing the run saved in {self.path}, with its settings and mask")
+        if mask_name and mask_name != mask.name:
+            ignored.insert(0, f"mask {mask_name} (the run's: {mask.name})")
+        print(f"Continuing the run saved in {path}, with its settings and mask")
         if ignored:
             print(f"Ignored options: {', '.join(ignored)}")
+        return cls(path, Path(identity["base"]), mask, settings, resume)
 
     def check_data(self, data):
         if not self.resume:
             return
         identity = self.resume["identity"]
-        current = run_identity(self.settings, self.mask, data, data.folder, self.base)
+        current = run_identity(self.settings, self.mask, data, self.base)
         changed = [key for key in ("labels", "images") if identity[key] != current[key]]
         if changed:
             raise ValueError(f"{self.path} belongs to a run with other {' and '.join(changed)}: give the same "
@@ -109,10 +119,9 @@ def learn(labels_file, training_dir, start, options=None, mask_name=None, test_d
           out_dir=None):
     """Trains a classifier. start is a base model file or the checkpoint.pt of a run to continue; options are
     TrainSettings and Effects fields by name, used for new runs."""
-    start = Start(start, options or {}, mask_name)
+    start = Start.open(start, options or {}, mask_name)
     settings, mask = start.settings, start.mask
     data = training_images(labels_file, training_dir, skip_no_data, mask.split)
-    data.folder = Path(training_dir)
     start.check_data(data)
     warn_unlisted(data, training_dir)
     test_data = labelled_images(data.labels, test_dir, mask.split) if test_dir else None
@@ -127,11 +136,11 @@ def learn(labels_file, training_dir, start, options=None, mask_name=None, test_d
     test = (image_tensors(test_data.paths, *size, mask), torch.tensor(test_data.classes)) if test_data else None
 
     if not out_dir:
-        out_dir = start.path.parent if start.resume else next_model_dir(MODEL_DIR)
+        out_dir = start.path.parent if start.resume else next_model_dir()
     out_dir = Path(out_dir)
     print(f"Writing to {out_dir} with mask {mask.name}; if the run stops, continue it with "
           f"--in {out_dir / CHECKPOINT_FILE}")
-    checkpoint = Checkpoint(out_dir, run_identity(settings, mask, data, training_dir, start.base))
+    checkpoint = Checkpoint(out_dir, run_identity(settings, mask, data, start.base))
     model, training = train(augmenter, sampler, test, settings, start.base, device, checkpoint, start.resume)
 
     paths, parity = export_model(model, augmenter, sampler, data.labels, settings, mask, out_dir)
@@ -144,9 +153,9 @@ def learn(labels_file, training_dir, start, options=None, mask_name=None, test_d
     files = measure_files(paths, *size)
     sources = {"labels": str(labels_file), "training_data": str(training_dir),
                "test_data": str(test_dir) if test_dir else None, "base": str(start.base), "mask": mask.name}
-    (out_dir / "metrics.json").write_text(json.dumps(
+    (out_dir / METRICS_FILE).write_text(json.dumps(
         {"data": sources, "training": training, "files": files, "export_check": parity}, indent=1), encoding="utf-8")
-    (out_dir / "report.md").write_text(report(data, test_data, sources, training, files, parity, mask, out_dir),
+    (out_dir / REPORT_FILE).write_text(report(data, test_data, sources, training, files, parity, mask, out_dir),
                                        encoding="utf-8")
     checkpoint.remove()
     return out_dir, files

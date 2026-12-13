@@ -6,8 +6,10 @@ from datetime import date
 from pathlib import Path
 
 from entify import __version__, comparison
-from entify.cli import DEFAULT_THRESHOLDS, add_model_options, fraction, predict_dataset
+from entify.cli.common import fraction
+from entify.cli.detection import DEFAULT_THRESHOLDS, add_model_options
 from entify.models import DEFAULT_MODEL, load_model
+from entify.pipeline import object_finder, predict_dataset
 
 BENCHMARK_DIR = Path(__file__).resolve().parent
 DATA_DIR = BENCHMARK_DIR / "data"
@@ -33,7 +35,8 @@ def fetch_subset(seed):
 def run(args, dataset):
     truth, files = comparison.load_ground_truth(dataset / "annotations.json")
     model = load_model(args.model, args.labels, args.thresholds[0], args.overlap, args.min_area, args.verbose)
-    predictions = predict_dataset(model, dataset, files, args, args.thresholds)
+    find = object_finder(model, args.tile, args.overlap, args.sharpen)
+    predictions = predict_dataset(find, dataset, files, args.thresholds)
     return truth, comparison.compare(truth, predictions, args.thresholds, model.categories)
 
 

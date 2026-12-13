@@ -12,8 +12,8 @@ from onnxruntime.quantization.shape_inference import quant_pre_process
 
 from entify import __version__
 from entify.classify.mask import mask_to_dict
-from entify.classify.paths import MODEL_PREFIX
-from entify.classify.train import batches
+from entify.classify.paths import CLASSES_FILE, FP32_FILE, INT8_FILE, WEIGHTS_FILE
+from entify.classify.train import EVAL_BATCH, batches
 
 OPSET = 17
 CALIBRATION_IMAGES = 256
@@ -21,14 +21,6 @@ CALIBRATION_SEED = 4242
 PARITY_IMAGES = 32
 LATENCY_RUNS = 50
 LATENCY_WARMUP = 5
-FP32_FILE = "model_fp32.onnx"
-INT8_FILE = "model.onnx"
-
-
-def next_model_dir(models_dir):
-    numbers = [int(path.name[len(MODEL_PREFIX):]) for path in Path(models_dir).glob(f"{MODEL_PREFIX}*")
-               if path.name[len(MODEL_PREFIX):].isdigit()]
-    return Path(models_dir) / f"{MODEL_PREFIX}{max(numbers, default=0) + 1}"
 
 
 def export_onnx(model, path, height, width):
@@ -47,7 +39,7 @@ class AugmentedCalibration(CalibrationDataReader):
         generator = torch.Generator(device=augmenter.device)
         generator.manual_seed(CALIBRATION_SEED)
         indices, _ = sampler.sample(CALIBRATION_IMAGES, generator)
-        images = torch.cat([augmenter.render(batch, generator) for batch in batches(indices, 64)])
+        images = torch.cat([augmenter.render(batch, generator) for batch in batches(indices, EVAL_BATCH)])
         self.array = images.cpu().numpy()
         self.images = iter(self.array[:, None])
 
@@ -120,10 +112,10 @@ def export_model(model, augmenter, sampler, labels, settings, mask, out_dir):
     height, width = settings.height, settings.width
     paths = {"fp32": out_dir / FP32_FILE, "int8": out_dir / INT8_FILE}
     export_onnx(model, paths["fp32"], height, width)
-    torch.save(model.state_dict(), out_dir / "model.pt")
+    torch.save(model.state_dict(), out_dir / WEIGHTS_FILE)
     calibration = AugmentedCalibration(augmenter, sampler)
     quantize(paths["fp32"], paths["int8"], calibration)
-    (out_dir / "classes.json").write_text(
+    (out_dir / CLASSES_FILE).write_text(
         json.dumps(classes_json(labels, height, width, mask), indent=1, ensure_ascii=False), encoding="utf-8")
     return paths, parity(model, paths, calibration.array)
 

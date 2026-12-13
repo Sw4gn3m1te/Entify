@@ -2,6 +2,8 @@ import json
 from datetime import date
 from pathlib import Path
 
+from entify.coco import bbox_from_box, box_from_bbox, category_names
+
 ANNOTATIONS_FILE = "annotations.json"
 
 
@@ -24,7 +26,7 @@ class CheckStore:
 
     def load(self):
         coco = json.loads(self.path.read_text(encoding="utf-8"))
-        names = {category["id"]: category["name"] for category in coco["categories"]}
+        names = category_names(coco)
         self.categories += [name for name in names.values() if name not in self.categories]
         by_image = {image["id"]: image for image in coco["images"]}
         for image in coco["images"]:
@@ -34,9 +36,8 @@ class CheckStore:
                 "objects": [],
             }
         for annotation in coco["annotations"]:
-            x, y, width, height = annotation["bbox"]
             self.images[by_image[annotation["image_id"]]["file_name"]]["objects"].append({
-                "box": [x, y, x + width, y + height],
+                "box": box_from_bbox(annotation["bbox"]),
                 "category": names[annotation["category_id"]],
                 "source": annotation.get("entify_source", "manual"),
                 "score": annotation.get("score"),
@@ -69,7 +70,7 @@ class CheckStore:
                 x1, y1, x2, y2 = item["box"]
                 annotation = {
                     "id": len(annotations) + 1, "image_id": image_id, "category_id": category_ids[item["category"]],
-                    "bbox": [round(x1, 2), round(y1, 2), round(x2 - x1, 2), round(y2 - y1, 2)],
+                    "bbox": bbox_from_box(item["box"]),
                     "area": round((x2 - x1) * (y2 - y1), 2), "iscrowd": 0, "entify_source": item["source"],
                 }
                 if item.get("score") is not None:

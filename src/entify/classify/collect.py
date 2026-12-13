@@ -9,12 +9,11 @@ from urllib.parse import parse_qs, unquote, urlparse
 from entify.classify.labels import folder_name, read_labels
 from entify.classify.mask import DEFAULT_MASK, load_mask, page_mask
 from entify.classify.paths import CLASSIFY_DIR
-from entify.classify.recognize import Recognizer, read_frame
+from entify.classify.recognize import Recognizer
 from entify.classify.server import PageHandler, serve
 
 DEFAULT_OUT = CLASSIFY_DIR / "photos"
 MAX_PHOTO_BYTES = 40 * 1024 * 1024
-MAX_FRAME_BYTES = 10 * 1024 * 1024
 DETECT_FRAMES = 3
 SIGNATURES = {b"\xff\xd8\xff": ".jpg", b"\x89PNG": ".png", b"RIFF": ".webp"}
 TAG = re.compile(r"[^\W_]+")
@@ -33,8 +32,6 @@ def tag_part(tags, known):
 
 
 def load_tags(tags_file):
-    if not tags_file:
-        return {}
     groups = json.loads(Path(tags_file).read_text(encoding="utf-8"))
     if not isinstance(groups, dict) or not all(isinstance(values, list) for values in groups.values()):
         raise ValueError("expected an object of tag groups, each a list of tags")
@@ -51,9 +48,6 @@ def load_tags(tags_file):
 
 
 def load_labels(labels_file, split):
-    if not labels_file:
-        print("No labels file, labels can only be typed in")
-        return []
     return sorted(read_labels(labels_file, split), key=str.casefold)
 
 
@@ -112,14 +106,12 @@ def handler_class(store, labels, tags, samples, mask, detector):
     class CollectHandler(PageHandler):
         page = "collect"
 
-        def api_get(self, path):
-            if path != "/api/session":
-                return self.send_error(HTTPStatus.NOT_FOUND)
-            self.send_json({
+        def session(self):
+            return {
                 "labels": labels, "counts": store.counts(), "samples": samples, "tags": tags,
                 "mask": page_mask(mask), "output": str(store.out), "detect": detector is not None,
                 "detectFrames": DETECT_FRAMES,
-            })
+            }
 
         def do_POST(self):
             url = urlparse(self.path)
@@ -139,14 +131,9 @@ def handler_class(store, labels, tags, samples, mask, detector):
             self.send_json({"folder": path.parent.name, "file": path.name, "counts": store.counts()})
 
         def detect(self):
-            data = self.read_body(MAX_FRAME_BYTES)
-            if data is None:
-                return
-            try:
-                image = read_frame(data)
-            except OSError:
-                return self.send_json({"error": "not an image"}, HTTPStatus.BAD_REQUEST)
-            self.send_json(detector.detect(image))
+            image = self.read_frame_body()
+            if image is not None:
+                self.send_json(detector.detect(image))
 
         def do_DELETE(self):
             parts = urlparse(self.path).path.split("/")
@@ -164,19 +151,15 @@ def handler_class(store, labels, tags, samples, mask, detector):
 
 
 def load_detector(labels, mask, model_dir, confidence):
-    """A Detector for the model, or None without one."""
+    """A Detector for the model, or None without one; raises ValueError without labels, IdentifyError for an
+    unusable model."""
     if not model_dir:
         return None
     if not labels:
-        raise SystemExit("entify: detecting needs the labels to detect, give them with --labels")
-    try:
-        from entify.classify.identify import Identifier, IdentifyError
-    except ModuleNotFoundError as error:
-        raise SystemExit(f'entify: {error}. Detecting with a model needs extra packages: pip install -e ".[classify]"')
-    try:
-        identifier = Identifier(model_dir)
-    except IdentifyError as error:
-        raise SystemExit(f"entify: {error}")
+        raise ValueError("detecting needs the labels to detect, give them with --labels")
+    from entify.classify.identify import Identifier
+
+    identifier = Identifier(model_dir)
     listed = {label.casefold() for label in labels}
     unlisted = sum(label.casefold() not in listed for label in identifier.labels)
     print(f"Detecting with model {model_dir} (probability {confidence:.0%}+)"
@@ -187,23 +170,25 @@ def load_detector(labels, mask, model_dir, confidence):
     return Detector(Recognizer([identifier]), labels, mask.nothing, confidence)
 
 
+def read_file(kind, path, load, *args):
+    """load(path, *args), its errors naming the file."""
+    try:
+        return load(path, *args)
+    except (OSError, ValueError) as error:
+        raise ValueError(f"{kind} {path}: {error}") from error
+
+
 def run_collect(host, port, out, labels_file=None, tags_file=None, samples=5, mask_name=None, model_dir=None,
                 confidence=0.85, cert_file=None, key_file=None):
-    try:
-        mask = load_mask(mask_name or DEFAULT_MASK)
-    except ValueError as error:
-        raise SystemExit(f"entify: {error}")
-    try:
-        tags = load_tags(tags_file)
-    except (OSError, ValueError) as error:
-        raise SystemExit(f"Tags file {tags_file}: {error}")
-    store = PhotoStore(out, tags, mask.split)
-    try:
-        labels = load_labels(labels_file, mask.split)
-    except (OSError, ValueError) as error:
-        raise SystemExit(f"Labels file {labels_file}: {error}")
+    """Serves the photo page; raises ValueError for an unusable mask, tags or labels file."""
+    mask = load_mask(mask_name or DEFAULT_MASK)
+    tags = read_file("tags file", tags_file, load_tags) if tags_file else {}
+    labels = read_file("labels file", labels_file, load_labels, mask.split) if labels_file else []
     if labels:
         print(f"{len(labels)} labels to photograph")
+    else:
+        print("No labels file, labels can only be typed in")
+    store = PhotoStore(out, tags, mask.split)
     detector = load_detector(labels, mask, model_dir, confidence)
     print(f"Mask {mask.name}; photos are saved to {store.out}")
     serve(handler_class(store, labels, tags, samples, mask, detector), host, port, cert_file, key_file)

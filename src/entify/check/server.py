@@ -7,10 +7,10 @@ from pathlib import Path
 from fastapi import FastAPI, HTTPException
 from fastapi.responses import FileResponse, Response
 from fastapi.staticfiles import StaticFiles
-from PIL import Image, ImageOps
+from PIL import Image
 from pydantic import BaseModel
 
-from entify.images import load_image
+from entify.images import load_image, open_upright, orientation, upright_size
 from entify.check.snap import BoxSnapper, Cancelled
 from entify.check.store import CheckStore
 
@@ -31,13 +31,6 @@ class CheckUpdate(BaseModel):
 
 class SnapRequest(BaseModel):
     box: list[float]
-
-
-def image_size(path):
-    # Size after EXIF rotation, the same orientation load_image() returns.
-    with Image.open(path) as image:
-        width, height = image.size
-        return (height, width) if image.getexif().get(0x0112) in (5, 6, 7, 8) else (width, height)
 
 
 class Preparer:
@@ -74,114 +67,139 @@ class Preparer:
                 print(f"Preparing in the background failed: {error}")
 
 
-def create_app(paths, model, find_objects, store, snapper, scope=None):
-    """The check app. scope: categories this check covers (entify check -s), None for all categories."""
-    app = FastAPI(title="Entify check")
-    model_lock = threading.Lock()
-    proposals = {}
-    sizes = {index: image_size(path) for index, path in enumerate(paths)}
-    preparer = Preparer()
+class CheckSession:
+    """The images of one check, the model's proposals for them and the saved corrections.
 
-    def image_path(image_id):
-        if not 0 <= image_id < len(paths):
+    scope: categories this check covers (entify check -s), None for all categories.
+    """
+
+    def __init__(self, paths, model, find, store, snapper, scope=None):
+        self.paths, self.model, self.find, self.store, self.snapper, self.scope = paths, model, find, store, snapper, scope
+        self.model_lock = threading.Lock()
+        self.proposals = {}
+        self.sizes = [upright_size(path) for path in paths]
+        self.preparer = Preparer()
+        if paths:
+            # The detector's first call takes several seconds longer than the others, so it runs on the first image
+            # that has nothing saved yet, then SAM is loaded, before the browser asks for anything.
+            unsaved = next((index for index, path in enumerate(paths) if store.get(path) is None), None)
+            self.preparer.want(([lambda: self.detect(unsaved)] if unsaved is not None else []) + [snapper.load])
+
+    def path(self, image_id):
+        if not 0 <= image_id < len(self.paths):
             raise HTTPException(404, "no such image")
-        return paths[image_id]
+        return self.paths[image_id]
 
-    def checked(saved):
+    def checked(self, saved):
         # The checkbox of the page: every object checked, or with a scope, every object of the scope's categories.
         if saved is None:
             return False
-        return saved["complete"] or (scope is not None and set(scope) <= set(saved["checked"]))
+        return saved["complete"] or (self.scope is not None and set(self.scope) <= set(saved["checked"]))
 
-    def status(index, path):
-        saved = store.get(path)
+    def status(self, image_id):
+        path = self.paths[image_id]
+        saved = self.store.get(path)
+        width, height = self.sizes[image_id]
         return {
-            "id": index, "name": path.name, "width": sizes[index][0], "height": sizes[index][1],
-            "saved": saved is not None, "complete": checked(saved),
+            "id": image_id, "name": path.name, "width": width, "height": height,
+            "saved": saved is not None, "complete": self.checked(saved),
         }
 
-    def detect(image_id):
-        with model_lock:
-            if image_id not in proposals:
-                detections = find_objects(model, load_image(paths[image_id]))
-                proposals[image_id] = [
-                    {"box": [float(v) for v in box], "category": model.categories[label], "source": "model",
+    def summary(self):
+        return {
+            "model": self.model.name,
+            "categories": list(self.model.selectable_categories),
+            "scope": self.scope,
+            "output": str(self.store.path),
+            "images": [self.status(index) for index in range(len(self.paths))],
+        }
+
+    def detect(self, image_id):
+        with self.model_lock:
+            if image_id not in self.proposals:
+                detections = self.find(load_image(self.paths[image_id]))
+                self.proposals[image_id] = [
+                    {"box": [float(v) for v in box], "category": self.model.categories[label], "source": "model",
                      "score": float(score)}
                     for box, score, label in zip(detections.boxes, detections.scores, detections.labels)
                 ]
-        return proposals[image_id]
+        return self.proposals[image_id]
 
-    def encode(image_id):
-        path = paths[image_id]
-        snapper.embedding(str(path), lambda: load_image(path))
+    def encode(self, image_id):
+        path = self.paths[image_id]
+        self.snapper.embedding(str(path), lambda: load_image(path))
 
-    def prepare_around(image_id):
+    def prepare_around(self, image_id):
         # While an image is open, encode it for snapping and detect the next one. The next image is not encoded in
         # advance: two encodings at once would slow down the snaps on the open image several times over.
-        snapper.focus(str(paths[image_id]))
-        tasks = [lambda: encode(image_id)]
+        self.snapper.focus(str(self.paths[image_id]))
+        tasks = [lambda: self.encode(image_id)]
         following = image_id + 1
-        if following < len(paths) and store.get(paths[following]) is None:
-            tasks.append(lambda: detect(following))
-        preparer.want(tasks)
+        if following < len(self.paths) and self.store.get(self.paths[following]) is None:
+            tasks.append(lambda: self.detect(following))
+        self.preparer.want(tasks)
 
-    if paths:
-        # The detector's first call takes several seconds longer than the others, so it runs on the first image that
-        # has nothing saved yet, then SAM is loaded, before the browser asks for anything.
-        unsaved = next((index for index, path in enumerate(paths) if store.get(path) is None), None)
-        preparer.want(([lambda: detect(unsaved)] if unsaved is not None else []) + [snapper.load])
+    def annotations(self, image_id):
+        saved = self.store.get(self.path(image_id))
+        if saved is not None:
+            result = {"objects": saved["objects"], "complete": self.checked(saved), "saved": True}
+        else:
+            result = {"objects": self.detect(image_id), "complete": False, "saved": False}
+        self.prepare_around(image_id)
+        return result
+
+    def save(self, image_id, objects, complete):
+        """Saves an image's objects; with a scope, complete ticks or unticks only the scope's categories."""
+        path = self.path(image_id)
+        saved = self.store.get(path)
+        stored_complete, categories = (saved["complete"], set(saved["checked"])) if saved else (False, set())
+        if self.scope is None:
+            stored_complete = complete
+        elif complete:
+            categories |= set(self.scope)
+        else:
+            stored_complete, categories = False, categories - set(self.scope)
+        self.store.put(path, self.sizes[image_id], objects, stored_complete, categories)
+        return self.status(image_id)
+
+    def snap(self, image_id, box):
+        path = self.path(image_id)
+        return self.snapper.snap(str(path), lambda: load_image(path), box)
+
+
+def image_response(path):
+    """The image file as it is if browsers show it upright, else re-encoded upright as JPEG."""
+    with Image.open(path) as image:
+        if orientation(image) == 1 and path.suffix.lower() in (".jpg", ".jpeg", ".png", ".webp"):
+            return FileResponse(path)
+    buffer = io.BytesIO()
+    open_upright(path).save(buffer, format="JPEG", quality=92)
+    return Response(buffer.getvalue(), media_type="image/jpeg")
+
+
+def create_app(session):
+    app = FastAPI(title="Entify check")
 
     @app.get("/api/session")
-    def session():
-        return {
-            "model": model.name,
-            "categories": list(model.selectable_categories),
-            "scope": scope,
-            "output": str(store.path),
-            "images": [status(index, path) for index, path in enumerate(paths)],
-        }
+    def summary():
+        return session.summary()
 
     @app.get("/api/images/{image_id}/file")
     def image_file(image_id: int):
-        path = image_path(image_id)
-        with Image.open(path) as image:
-            if image.getexif().get(0x0112, 1) == 1 and path.suffix.lower() in (".jpg", ".jpeg", ".png", ".webp"):
-                return FileResponse(path)
-            buffer = io.BytesIO()
-            ImageOps.exif_transpose(image).convert("RGB").save(buffer, format="JPEG", quality=92)
-        return Response(buffer.getvalue(), media_type="image/jpeg")
+        return image_response(session.path(image_id))
 
     @app.get("/api/images/{image_id}/annotations")
     def annotations(image_id: int):
-        path = image_path(image_id)
-        saved = store.get(path)
-        if saved is not None:
-            result = {"objects": saved["objects"], "complete": checked(saved), "saved": True}
-        else:
-            result = {"objects": detect(image_id), "complete": False, "saved": False}
-        prepare_around(image_id)
-        return result
+        return session.annotations(image_id)
 
     @app.put("/api/images/{image_id}/annotations")
     def save(image_id: int, update: CheckUpdate):
-        path = image_path(image_id)
-        objects = [item.model_dump() for item in update.objects]
-        saved = store.get(path)
-        complete, categories = (saved["complete"], set(saved["checked"])) if saved else (False, set())
-        if scope is None:
-            complete = update.complete
-        elif update.complete:
-            categories |= set(scope)
-        else:
-            complete, categories = False, categories - set(scope)
-        store.put(path, sizes[image_id], objects, complete, categories)
-        return status(image_id, path)
+        return session.save(image_id, [item.model_dump() for item in update.objects], update.complete)
 
     @app.post("/api/images/{image_id}/snap")
     def snap(image_id: int, request: SnapRequest):
-        path = image_path(image_id)
         try:
-            return {"box": snapper.snap(str(path), lambda: load_image(path), request.box)}
+            return {"box": session.snap(image_id, request.box)}
         except Cancelled:
             raise HTTPException(409, "another image was opened while this one was being prepared")
 
@@ -189,11 +207,12 @@ def create_app(paths, model, find_objects, store, snapper, scope=None):
     return app
 
 
-def run_check(paths, model, find_objects, out_dir, port=8123, open_browser=True, verbose=False, scope=None):
+def run_check(paths, model, find, out_dir, port=8123, open_browser=True, verbose=False, scope=None):
+    """Serves the check app; find(image) gives the model's detections."""
     import uvicorn
 
     store = CheckStore(out_dir, model.selectable_categories, model.name)
-    app = create_app(paths, model, find_objects, store, BoxSnapper(verbose), scope=scope)
+    app = create_app(CheckSession(paths, model, find, store, BoxSnapper(verbose), scope))
     url = f"http://127.0.0.1:{port}/"
     print(f"Check {len(paths)} images at {url}  (corrections are saved to {store.path}, stop with Ctrl+C)")
     if open_browser:

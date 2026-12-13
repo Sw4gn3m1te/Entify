@@ -11,11 +11,11 @@ from tqdm import tqdm
 
 from entify.classify.labels import fit_to_input, load_crop
 from entify.classify.model import Classifier, load_base
+from entify.classify.paths import CHECKPOINT_FILE
 
 EVAL_BATCH = 64
 WARMUP_SHARE = 0.05
 TOP = 5
-CHECKPOINT_FILE = "checkpoint.pt"
 STAGES = ("head", "tune")
 
 

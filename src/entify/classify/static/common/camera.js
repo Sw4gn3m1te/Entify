@@ -1,5 +1,9 @@
+import { sleep } from '/common/page.js';
+
 const SIZE = { width: { ideal: 1280 }, height: { ideal: 720 } };
 const BACK_LABEL = /back|rear|environment|rück/i;
+const STORAGE_KEY = 'entify-photos-camera';
+const IDLE_MS = 300;
 
 function getVideo(constraints) {
   return navigator.mediaDevices.getUserMedia({ audio: false, video: { ...SIZE, ...constraints } });
@@ -15,7 +19,7 @@ function isBackCamera(device) {
 }
 
 export class Camera {
-  constructor({ video, guide, select, storageKey, onUnavailable }) {
+  constructor({ video, guide, select, onUnavailable, storageKey = STORAGE_KEY }) {
     Object.assign(this, { video, guide, select, storageKey, onUnavailable, stream: null, mask: { shape: 'none' } });
     select.addEventListener('change', () => {
       localStorage.setItem(storageKey, select.value);
@@ -115,5 +119,14 @@ export class Camera {
     canvas.height = this.video.videoHeight;
     canvas.getContext('2d').drawImage(this.video, 0, 0);
     return new Promise((resolve) => canvas.toBlob(resolve, 'image/jpeg', quality));
+  }
+
+  // JPEG frames as long as active() holds, waiting while the camera is not ready or the page is hidden.
+  async *frames(canvas, quality, active = () => true) {
+    while (active()) {
+      const blob = this.ready && !document.hidden ? await this.capture(canvas, quality) : null;
+      if (blob) yield blob;
+      else await sleep(IDLE_MS);
+    }
   }
 }

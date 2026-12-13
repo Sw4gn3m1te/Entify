@@ -1,15 +1,12 @@
 import { Camera } from '/common/camera.js';
+import { $, postBlob, requestJson, showStatus as status, sleep } from '/common/page.js';
 import { Suggestions, folderName } from '/common/suggest.js';
 
 const JPEG_QUALITY = 0.92;
 const DETECT_QUALITY = 0.85;
-const IDLE_MS = 300;
 const RETRY_MS = 1000;
 const STORE_KEY = 'entify-photos';
-const CAMERA_KEY = 'entify-photos-camera';
 
-const $ = (id) => document.getElementById(id);
-const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 const state = {
   labels: [], counts: {}, samples: 5, nothing: '_none', split: '', tags: {}, chosen: {}, saved: [], busy: false,
   detecting: false, detectRun: 0, detectFrames: 3,
@@ -22,7 +19,7 @@ function countText(label) {
 
 const suggestions = new Suggestions({ input: $('label'), list: $('suggestions'), detail: countText, onSelect: selectLabel });
 const camera = new Camera({
-  video: $('video'), guide: $('guide'), select: $('camera-select'), storageKey: CAMERA_KEY, onUnavailable: useFallback,
+  video: $('video'), guide: $('guide'), select: $('camera-select'), onUnavailable: useFallback,
 });
 
 function remember() {
@@ -37,11 +34,6 @@ function restore() {
   } catch {
     localStorage.removeItem(STORE_KEY);
   }
-}
-
-function status(text, error = false) {
-  $('status').textContent = text;
-  $('status').classList.toggle('error', error);
 }
 
 function renderLabel() {
@@ -113,13 +105,6 @@ function selectLabel() {
   window.scrollTo({ top: 0, behavior: 'smooth' });
 }
 
-async function postFrame(url, blob) {
-  const response = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'image/jpeg' }, body: blob });
-  const result = await response.json();
-  if (!response.ok) throw new Error(result.error ?? response.statusText);
-  return result;
-}
-
 function renderDetect() {
   $('detect').classList.toggle('on', state.detecting);
   $('detect').textContent = state.detecting ? 'Detecting…' : 'Detect';
@@ -146,14 +131,9 @@ async function detect() {
   const run = ++state.detectRun;
   const streak = { label: null, count: 0 };
   const active = () => state.detecting && run === state.detectRun;
-  while (active()) {
-    const blob = camera.ready && !document.hidden ? await camera.capture(detectCanvas, DETECT_QUALITY) : null;
-    if (!blob) {
-      await sleep(IDLE_MS);
-      continue;
-    }
+  for await (const blob of camera.frames(detectCanvas, DETECT_QUALITY, active)) {
     try {
-      const found = await postFrame('/api/detect', blob);
+      const found = await postBlob('/api/detect', blob);
       if (!active()) return;
       status(`Seeing: ${guess(found)}`);
       const label = settle(streak, found);
@@ -182,13 +162,7 @@ async function upload(blob) {
   state.busy = true;
   renderLabel();
   try {
-    const response = await fetch(`/api/photos?label=${encodeURIComponent(label)}&tags=${encodeURIComponent(tags)}`, {
-      method: 'POST',
-      headers: { 'Content-Type': blob.type || 'application/octet-stream' },
-      body: blob,
-    });
-    const result = await response.json();
-    if (!response.ok) throw new Error(result.error ?? response.statusText);
+    const result = await postBlob(`/api/photos?label=${encodeURIComponent(label)}&tags=${encodeURIComponent(tags)}`, blob);
     state.counts = result.counts;
     state.saved.push({ folder: result.folder, file: result.file });
     $('undo').disabled = false;
@@ -206,11 +180,9 @@ async function undo() {
   if (!last) return;
   $('undo').disabled = state.saved.length === 0;
   try {
-    const response = await fetch(`/api/photos/${encodeURIComponent(last.folder)}/${encodeURIComponent(last.file)}`, {
+    const result = await requestJson(`/api/photos/${encodeURIComponent(last.folder)}/${encodeURIComponent(last.file)}`, {
       method: 'DELETE',
     });
-    const result = await response.json();
-    if (!response.ok) throw new Error(result.error ?? response.statusText);
     state.counts = result.counts;
     status(`Deleted ${last.folder}/${last.file}`);
   } catch (error) {
@@ -248,7 +220,7 @@ function useFallback(reason) {
 
 async function start() {
   restore();
-  const session = await (await fetch('/api/session')).json();
+  const session = await requestJson('/api/session');
   const { mask } = session;
   Object.assign(state, {
     labels: session.labels, counts: session.counts, samples: session.samples, tags: session.tags,

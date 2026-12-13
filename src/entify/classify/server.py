@@ -1,3 +1,4 @@
+import io
 import ipaddress
 import json
 import ssl
@@ -7,10 +8,22 @@ from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import urlparse
 
+from PIL import Image
+
 from entify.classify.paths import CLASSIFY_DIR
+from entify.images import open_upright
 
 STATIC_DIR = Path(__file__).parent / "static"
 CERT_DIR = CLASSIFY_DIR / "collect-cert"
+MAX_FRAME_BYTES = 10 * 1024 * 1024
+MAX_FRAME_SIDE = 1920
+
+
+def read_frame(data):
+    """A camera frame sent by a page, at most MAX_FRAME_SIDE pixels wide and high; raises OSError if it is no image."""
+    image = open_upright(io.BytesIO(data))
+    image.thumbnail((MAX_FRAME_SIDE, MAX_FRAME_SIDE), Image.Resampling.BILINEAR)
+    return image
 
 
 def certificate_hosts(cert_file):
@@ -59,7 +72,8 @@ def self_signed_certificate(host):
 
 
 class PageHandler(SimpleHTTPRequestHandler):
-    """Serves the page named by `page` at / with the shared static files; subclasses answer the /api/ routes."""
+    """Serves the page named by `page` at / with the shared static files and session() at /api/session; subclasses
+    answer the other /api/ routes."""
 
     page = ""
     # Windows can map .js to text/plain in the registry, which browsers refuse for module scripts.
@@ -92,6 +106,17 @@ class PageHandler(SimpleHTTPRequestHandler):
             return None
         return self.rfile.read(length)
 
+    def read_frame_body(self):
+        """The camera frame in the request body, or None after answering with an error."""
+        data = self.read_body(MAX_FRAME_BYTES)
+        if data is None:
+            return None
+        try:
+            return read_frame(data)
+        except OSError:
+            self.send_json({"error": "not an image"}, HTTPStatus.BAD_REQUEST)
+            return None
+
     def do_GET(self):
         path = urlparse(self.path).path
         if path.startswith("/api/"):
@@ -101,7 +126,12 @@ class PageHandler(SimpleHTTPRequestHandler):
         super().do_GET()
 
     def api_get(self, path):
-        self.send_error(HTTPStatus.NOT_FOUND)
+        if path != "/api/session":
+            return self.send_error(HTTPStatus.NOT_FOUND)
+        self.send_json(self.session())
+
+    def session(self):
+        return {}
 
 
 def serve(handler, host, port, cert_file=None, key_file=None):

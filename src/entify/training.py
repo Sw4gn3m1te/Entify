@@ -1,17 +1,37 @@
 import json
 import random
 import re
+import time
+from dataclasses import dataclass
 from datetime import date
 from pathlib import Path
 
 import numpy as np
 from tqdm import tqdm
 
+from entify.check.store import ANNOTATIONS_FILE
+from entify.coco import read_coco
 from entify.images import load_image
 from entify.models.base import resize
 from entify.models.labels import COCO_CLASSES
-from entify.models.loading import MODEL_DIR, SETTINGS_FILE
-from entify.check.store import ANNOTATIONS_FILE
+from entify.models.loading import SETTINGS_FILE
+from entify.pipeline import progress
+from entify.storage import DATA_DIR, MODELS_DIR, next_numbered_dir
+
+REPORT_FILE = "tune_report.md"
+
+
+@dataclass
+class TuneSettings:
+    epochs: int = 5
+    learning_rate: float = 1e-5
+    freeze_backbone: bool = True
+    mix_coco: int = 50
+    check_coco: int = 20
+    coco: Path = DATA_DIR / "coco_subset"
+    val_split: float = 0.2
+    seed: int = 0
+    confidence: float = 0.5
 
 
 class Sample:
@@ -27,18 +47,6 @@ class Sample:
 
     def counts(self, category):
         return self.checked is None or category in self.checked
-
-
-def read_coco(path):
-    """COCO annotations and, per image id, its objects as (category name, x1, y1, x2, y2), crowd regions left out."""
-    coco = json.loads(Path(path).read_text(encoding="utf-8"))
-    names = {category["id"]: category["name"] for category in coco["categories"]}
-    objects = {image["id"]: [] for image in coco["images"]}
-    for annotation in coco["annotations"]:
-        if not annotation.get("iscrowd"):
-            x, y, width, height = annotation["bbox"]
-            objects[annotation["image_id"]].append((names[annotation["category_id"]], x, y, x + width, y + height))
-    return coco, objects
 
 
 def checked_samples(check_dir):
@@ -76,6 +84,27 @@ def coco_samples(dataset, count, seed, exclude=()):
     images = sorted((image for image in coco["images"] if image["file_name"] not in exclude), key=lambda image: image["id"])
     random.Random(seed).shuffle(images)
     return [Sample(dataset / "images" / image["file_name"], objects[image["id"]]) for image in images[:count]]
+
+
+def coco_mix(model, checked, settings):
+    """COCO images (for training, for the before/after check), or two empty lists if none can be used."""
+    if not (settings.mix_coco or settings.check_coco):
+        return [], []
+    if tuple(model.categories) != COCO_CLASSES:
+        print("COCO images are not mixed in: the model does not use the COCO categories")
+        return [], []
+    if not (settings.coco / "annotations.json").exists():
+        print(f"COCO images are not mixed in: {settings.coco} not found (python scripts/fetch_coco_subset.py)")
+        return [], []
+    wanted = settings.mix_coco + settings.check_coco
+    coco = coco_samples(settings.coco, wanted, settings.seed, {sample.path.name for sample in checked})
+    mix = settings.mix_coco
+    if len(coco) < wanted:
+        # The checked images are left out, so a small dataset may not have enough left: split what there is.
+        mix = round(len(coco) * settings.mix_coco / wanted)
+        print(f"Only {len(coco)} COCO images in {settings.coco} besides the checked ones: "
+              f"{mix} mixed in, {len(coco) - mix} for the before/after check")
+    return coco[:mix], coco[mix:]
 
 
 def split(samples, val_share, seed):
@@ -124,10 +153,7 @@ def dataset(samples, model, seed):
 
 def next_model_dir(name):
     base = re.sub(r"(_v\d+|_ft\d+)+$", "", Path(name).name)
-    number = 1
-    while (MODEL_DIR / f"{base}_ft{number}").exists():
-        number += 1
-    return MODEL_DIR / f"{base}_ft{number}"
+    return next_numbered_dir(MODELS_DIR, f"{base}_ft")
 
 
 def progress_bar(steps):
@@ -189,5 +215,102 @@ def ground_truth_pairs(samples):
     return [(sample.path.name, name) for sample in samples for name, *_ in sample.objects if sample.counts(name)]
 
 
-def uses_coco_categories(model):
-    return tuple(model.categories) == COCO_CLASSES
+def count_accuracy(model, find, samples, confidence):
+    from entify import comparison
+
+    predictions = {}
+    for sample in progress(samples):
+        detections = find(load_image(sample.path))
+        # On images checked only for some categories, only those are counted (the others are not ground truth).
+        if sample.checked is not None:
+            detections = detections.where(np.isin(detections.labels,
+                                                  [model.categories.index(name) for name in sample.checked]))
+        predictions[sample.path.name] = detections
+    summary, *_ = comparison.compare(ground_truth_pairs(samples), predictions, [confidence], model.categories)
+    row = summary.iloc[0]
+    return {
+        "images": len(samples), "true": int(row["true objects"]), "predicted": int(row["predicted objects"]),
+        "mae": float(row["mean absolute error per image"]),
+    }
+
+
+def fine_tune(model, check_dir, checked, settings, open_model, finder, out_dir=None):
+    """Fine-tunes a detector on the checked samples of an entify check folder and compares its counting accuracy
+    before and after. open_model(path) loads the saved model, finder(model) gives its find(image). Returns the
+    folder of the new model and the report."""
+    if model.kind != "boxes":
+        raise ValueError("fine-tuning is only supported for object detectors")
+
+    checked_train, checked_held_out = split(checked, settings.val_split, settings.seed)
+    coco_train, coco_check = coco_mix(model, checked, settings)
+    train = checked_train + coco_train
+    print(f"Training on {len(checked_train)} checked ({describe_checked(checked_train)}) and "
+          f"{len(coco_train)} COCO images, testing on {len(checked_held_out)} held-out checked and "
+          f"{len(coco_check)} COCO images")
+    if any(sample.checked is not None for sample in checked):
+        print("Images checked only for some categories keep the model's own detections for the other categories")
+
+    checks = [
+        ("checked images, used for training", checked_train),
+        ("checked images, held out", checked_held_out),
+        ("COCO images, held out", coco_check),
+    ]
+    checks = [(name, samples) for name, samples in checks if samples]
+    print("\nCounting accuracy before fine-tuning")
+    find = finder(model)
+    before = {name: count_accuracy(model, find, samples, settings.confidence) for name, samples in checks}
+
+    print(f"\nFine-tuning for {settings.epochs} epochs")
+    started = time.perf_counter()
+    losses = tune(model, train, settings.epochs, settings.learning_rate, settings.freeze_backbone, settings.seed)
+    minutes = (time.perf_counter() - started) / 60
+
+    out_dir = Path(out_dir or next_model_dir(model.name))
+    save_tuned(model, out_dir, {
+        "base_model": model.name,
+        "training": {
+            "check": str(check_dir), "checked_images": len(checked_train), "coco_images": len(coco_train),
+            "checked_scope": describe_checked(checked_train),
+            "epochs": settings.epochs, "learning_rate": settings.learning_rate,
+            "backbone_frozen": settings.freeze_backbone, "seed": settings.seed, "loss_per_epoch": losses,
+            # Every image the model saw in training or the check, so benchmarks can leave them out.
+            "images": {
+                "train": [str(sample.path.resolve()) for sample in train],
+                "check": [str(sample.path.resolve()) for sample in checked_held_out + coco_check],
+            },
+        },
+    })
+    print(f"\nSaved to {out_dir}. Counting accuracy after fine-tuning (model loaded from there)")
+    tuned = open_model(out_dir)
+    find = finder(tuned)
+    after = {name: count_accuracy(tuned, find, samples, settings.confidence) for name, samples in checks}
+
+    report = tune_report(model.name, out_dir, settings, before, after, losses, minutes, describe_checked(checked))
+    (out_dir / REPORT_FILE).write_text(report, encoding="utf-8")
+    return out_dir, report
+
+
+def tune_report(base, out_dir, settings, before, after, losses, minutes, checked):
+    lines = [
+        f"# Fine-tuning {Path(base).name}",
+        "",
+        f"New model: `{out_dir}`. Use it with `-m {out_dir}`.",
+        "",
+        f"Epochs: {settings.epochs}, learning rate: {settings.learning_rate}, "
+        f"backbone {'frozen' if settings.freeze_backbone else 'trained'}, seed: {settings.seed}, "
+        f"training time: {minutes:.1f} min.",
+        f"Loss per epoch: {', '.join(f'{loss:.3f}' for loss in losses)}.",
+        f"Checked images: {checked}.",
+        "",
+        f"Counting accuracy at confidence {settings.confidence}:",
+        "",
+        "| Images | Count | True objects | Predicted before | Predicted after | MAE per image before | MAE per image after |",
+        "|---|---|---|---|---|---|---|",
+    ]
+    for name in before:
+        b, a = before[name], after[name]
+        lines.append(f"| {name} | {b['images']} | {b['true']} | {b['predicted']} | {a['predicted']} "
+                     f"| {b['mae']:.2f} | {a['mae']:.2f} |")
+    lines += ["", "MAE: mean absolute counting error per image, lower is better. On images checked only for some "
+              "categories, only those categories are counted."]
+    return "\n".join(lines) + "\n"

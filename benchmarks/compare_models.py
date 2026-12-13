@@ -15,10 +15,13 @@ from pathlib import Path
 import numpy as np
 
 from entify import __version__
-from entify.cli import DEFAULT_THRESHOLDS, add_model_options, find_objects, fraction, progress
+from entify.cli.common import fraction
+from entify.cli.detection import DEFAULT_THRESHOLDS, add_model_options
+from entify.coco import box_from_bbox
 from entify.geometry import iou
 from entify.images import load_image
 from entify.models import DEFAULT_MODEL, ModelError, load_model
+from entify.pipeline import object_finder, progress
 
 BENCHMARK_DIR = Path(__file__).resolve().parent
 REPO_DIR = BENCHMARK_DIR.parent
@@ -96,8 +99,7 @@ def holdout_dataset(args, excluded):
     truth = {image["file_name"]: [] for image in images}
     for annotation in subset["annotations"]:
         if annotation["category_id"] == category_id:
-            x, y, width, height = annotation["bbox"]
-            truth[images_by_id[annotation["image_id"]]["file_name"]].append([x, y, x + width, y + height])
+            truth[images_by_id[annotation["image_id"]]["file_name"]].append(box_from_bbox(annotation["bbox"]))
     return out_dir, {name: np.array(boxes, dtype=float).reshape(-1, 4) for name, boxes in truth.items()}
 
 
@@ -140,10 +142,11 @@ def score_model(spec, args, dataset, truth):
     if args.category not in model.categories:
         raise SystemExit(f"compare_models: model {spec} has no category {args.category!r}")
     label = model.categories.index(args.category)
+    find = object_finder(model, args.tile, args.overlap, args.sharpen)
     started = time.perf_counter()
     per_image = {}
     for name in progress(list(truth)):
-        detections = find_objects(model, load_image(dataset / "images" / name), args).only(label)
+        detections = find(load_image(dataset / "images" / name)).only(label)
         per_image[name] = (detections.scores, match(detections.boxes, detections.scores, truth[name], args.iou))
     seconds = time.perf_counter() - started
 

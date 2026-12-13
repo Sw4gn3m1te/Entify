@@ -10,7 +10,6 @@ BN_EPS = 1e-3
 FEATURES = 1280
 EMBED_DIM = 256
 LOGIT_SCALE = 30.0
-SIZE_STEP = 32
 
 # Stages of EfficientNet-Lite0: (repeats, kernel, stride, expansion, output channels).
 LITE0_STAGES = [
@@ -23,11 +22,6 @@ LITE0_STAGES = [
     (1, 3, 1, 6, 320),
 ]
 STEM_CHANNELS = 32
-
-
-def check_size(height, width):
-    if height % SIZE_STEP or width % SIZE_STEP:
-        raise ValueError(f"input size {height}x{width} must be a multiple of {SIZE_STEP}")
 
 
 class SameConv(nn.Conv2d):

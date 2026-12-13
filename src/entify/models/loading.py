@@ -6,7 +6,7 @@ from pathlib import Path
 
 from entify.models.labels import builtin_labels, read_labels
 from entify.quiet import silence_library_logs, silenced_stderr
-from entify.storage import storage_dir
+from entify.storage import MODELS_DIR
 
 DEFAULT_MODEL = "dfine_small_coco"
 SETTINGS_FILE = "entify.json"
@@ -16,8 +16,6 @@ DOWNLOADED = ".downloaded"
 class ModelError(Exception):
     pass
 
-
-MODEL_DIR = storage_dir("models")
 
 
 def local_preset(preset):
@@ -32,7 +30,7 @@ def local_preset(preset):
     match = re.fullmatch(r"kaggle://(.+)/(\d+)", handle)
     if not match:
         return preset
-    target = MODEL_DIR / f"{preset}_v{match[2]}"
+    target = MODELS_DIR / f"{preset}_v{match[2]}"
     if not (target / DOWNLOADED).exists():
         import kagglehub
 
@@ -145,7 +143,7 @@ def load_model(spec=DEFAULT_MODEL, labels=None, confidence=0.5, overlap=0.5, min
     """Load a KerasHub preset, a local preset folder, a .keras file or a SavedModel as an EntityModel."""
     if not verbose:
         silence_library_logs()
-    os.environ.setdefault("KAGGLEHUB_CACHE", str(MODEL_DIR))
+    os.environ.setdefault("KAGGLEHUB_CACHE", str(MODELS_DIR))
     spec = str(spec)
     with contextlib.nullcontext() if verbose else silenced_stderr():
         from keras_hub.src.utils.preset_utils import BUILTIN_PRESETS

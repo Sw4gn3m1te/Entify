@@ -5,6 +5,7 @@ from collections import OrderedDict
 import numpy as np
 from PIL import Image
 
+from entify.models.base import letterbox
 from entify.quiet import silenced_stderr
 
 SAM_PRESET = "sam_base_sa1b"
@@ -102,10 +103,7 @@ class BoxSnapper:
                 return found
             image = load_image()
             # SAM expects the longest side at 1024 px, padded to a square, with values from 0 to 1.
-            scale = SAM_SIZE / max(image.shape[:2])
-            height, width = round(image.shape[0] * scale), round(image.shape[1] * scale)
-            padded = np.zeros((SAM_SIZE, SAM_SIZE, 3), dtype=np.float32)
-            padded[:height, :width] = np.asarray(Image.fromarray(image).resize((width, height), Image.BILINEAR))
+            padded, _, scale = letterbox(image, (SAM_SIZE, SAM_SIZE))
             encoded = run_encoder(self.backbone.image_encoder, padded[None] / 255, lambda: self.focused != key)
             found = encoded, scale, image.shape[:2]
             with self.cache_lock:

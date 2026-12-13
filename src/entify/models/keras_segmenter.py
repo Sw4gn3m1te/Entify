@@ -2,7 +2,7 @@ import numpy as np
 from PIL import Image
 from scipy import ndimage
 
-from entify.models.base import Detections, EntityModel, object_array, resize
+from entify.models.base import Detections, EntityModel, letterbox, object_array, resize
 from entify.models.labels import BACKGROUND
 
 DEFAULT_MIN_AREA_SHARE = 0.0005
@@ -33,10 +33,7 @@ class KerasSegmenter(EntityModel):
         """Scores per pixel and output channel, and the category label of each channel (None for background)."""
         # Keep the aspect ratio and pad the rest (letterbox): stretching distorts shapes and hurts segmentation.
         input_height, input_width = self.input_size
-        scale = min(input_height / image.shape[0], input_width / image.shape[1])
-        height, width = max(1, round(image.shape[0] * scale)), max(1, round(image.shape[1] * scale))
-        x = np.zeros((input_height, input_width, 3), dtype=np.float32)
-        x[:height, :width] = resize(image, (height, width))
+        x, (height, width), _ = letterbox(image, self.input_size)
         if self.channels == 1:
             x = x.mean(axis=-1, keepdims=True)
         scores = np.asarray(self.predict(x[None] * self.input_scale), dtype=np.float32)[0]
