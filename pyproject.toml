@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "entify"
-version = "0.6.0"
+version = "0.7.0"
 description = "Count and mark objects in images with pretrained models"
 readme = "README.md"
 license = "MIT"
@@ -24,7 +24,7 @@ dependencies = [
 
 [project.optional-dependencies]
 check = ["fastapi", "uvicorn"]
-cube = ["torch", "torchvision", "onnx", "onnxruntime", "onnxscript"]
+classify = ["torch", "torchvision", "onnx", "onnxruntime", "onnxscript", "cryptography"]
 
 [project.scripts]
 entify = "entify.cli:main"
@@ -33,4 +33,4 @@ entify = "entify.cli:main"
 where = ["src"]
 
 [tool.setuptools.package-data]
-entify = ["check/static/*"]
+entify = ["check/static/*", "classify/static/*/*", "classify/masks/*"]

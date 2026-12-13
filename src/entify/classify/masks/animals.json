@@ -1,0 +1,8 @@
+{
+  "description": "An animal seen from the side, in a landscape ellipse",
+  "overlay": {"shape": "ellipse", "aspect": "4:3", "fill": 0.8},
+  "margin": 0.15,
+  "size": "288x384",
+  "nothing": "_no animal",
+  "text": {"title": "Animal photos", "label": "Animal", "nothing": "No animal"}
+}

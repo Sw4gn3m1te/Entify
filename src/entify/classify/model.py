@@ -112,7 +112,7 @@ class EfficientNetLite0(nn.Module):
         return x.mean(dim=(2, 3))
 
 
-class CardClassifier(nn.Module):
+class Classifier(nn.Module):
     """EfficientNet-Lite0 and the base model's embedding neck, followed by a cosine softmax head.
 
     Takes RGB images in [0, 1] (N x 3 x H x W) and returns one logit per class.
@@ -150,10 +150,42 @@ class CardClassifier(nn.Module):
         return [*self.neck.parameters(), self.head]
 
 
+def base_weights(checkpoint):
+    """The weights of a base model file: a training checkpoint with a backbone_neck dict (EfficientNet-Lite0 and
+    embedding neck), a state dict of EfficientNet-Lite0 alone (such as timm's tf_efficientnet_lite0, .pt or
+    .safetensors), or the model.pt of an entify learn model."""
+    path = Path(checkpoint)
+    if path.suffix.lower() == ".safetensors":
+        try:
+            from safetensors.torch import load_file
+        except ModuleNotFoundError as error:
+            raise ValueError(f"{path}: reading .safetensors files needs the safetensors package") from error
+        state = load_file(str(path))
+    else:
+        state = torch.load(path, map_location="cpu", weights_only=True)
+    if not isinstance(state, dict):
+        raise ValueError(f"{path} holds no state dict")
+    for key in ("backbone_neck", "state_dict", "model"):
+        if isinstance(state.get(key), dict):
+            state = state[key]
+            break
+    if not any(key.startswith("backbone.") for key in state):
+        # EfficientNet-Lite0 alone, with the module names of timm, which this model's backbone follows.
+        state = {f"backbone.{key}": value for key, value in state.items() if not key.startswith("classifier.")}
+    # The class layer and the normalization constants belong to the new model.
+    return {key: value for key, value in state.items() if key not in ("head", "mean", "std")}
+
+
 def load_base(model, checkpoint):
-    state = torch.load(Path(checkpoint), map_location="cpu", weights_only=True)["backbone_neck"]
-    missing, unexpected = model.load_state_dict(state, strict=False)
+    """Loads a base model's weights; without an embedding neck the neck starts fresh. Returns whether it had one."""
+    try:
+        missing, unexpected = model.load_state_dict(base_weights(checkpoint), strict=False)
+    except RuntimeError as error:
+        raise ValueError(f"{checkpoint} is no EfficientNet-Lite0 base model: {error}") from error
     missing = [key for key in missing if key not in ("mean", "std", "head")]
+    fresh_neck = [key for key in missing if key.startswith("neck.")]
+    missing = [key for key in missing if not key.startswith("neck.")]
     if missing or unexpected:
-        raise ValueError(f"base checkpoint does not match: missing {missing}, unexpected {unexpected}")
-    return model
+        raise ValueError(f"{checkpoint} is no EfficientNet-Lite0 base model: missing {missing[:5]}, "
+                         f"unexpected {unexpected[:5]}")
+    return not fresh_neck

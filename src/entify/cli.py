@@ -6,9 +6,10 @@ import numpy as np
 from tqdm import tqdm
 
 from entify import __version__
-from entify.cube.paths import POOL_FILE
-from entify.cube.pool import PoolError, write_pool
-from entify.cube.settings import TrainSettings
+from entify.classify.collect import DEFAULT_OUT as DEFAULT_PHOTOS_OUT, run_collect
+from entify.classify.mask import DEFAULT_MASK, builtin_masks, parse_size
+from entify.classify.paths import MODEL_PREFIX
+from entify.classify.settings import Effects, TrainSettings
 from entify.images import find_images, load_image, save_image
 from entify.models import DEFAULT_MODEL, ModelError, load_model
 from entify.storage import PROJECT_ROOT
@@ -293,44 +294,28 @@ def tune_report(base, out, args, before, after, losses, minutes, checked):
     return "\n".join(lines) + "\n"
 
 
-def pool(args):
-    try:
-        result = write_pool(args.database, args.out)
-    except PoolError as error:
-        raise SystemExit(f"entify: {error}")
-    print(f"{len(result['cards'])} cards in the learn pool from {len(result['cubes'])} cubes "
-          f"and {len(result['key_dates'])} key dates, written to {args.out}")
-    for cube in result["cubes"]:
-        slug = cube["slug"]
-        in_history = sum(slug in card["cubes"] for card in result["cards"])
-        current = sum(slug in card["current"] for card in result["cards"])
-        print(f"  {slug}: {in_history} cards over its history, {current} now")
-    missing = sum(not card["set_code"] for card in result["cards"])
-    if missing:
-        print(f"{missing} cards have no printing details in the database (see the warnings above)")
+LEARN_OPTIONS = ("batch", "views", "head_epochs", "tune_epochs", "head_lr", "backbone_lr", "seed", "device")
+EFFECT_OPTIONS = ("flip", "rotate", "shift", "scale", "perspective", "brightness", "contrast", "warmth", "blur",
+                  "noise", "jpeg_compress")
+CLASSIFY_EXTRA = 'pip install -e ".[classify]"'
 
 
 def learn(args):
     try:
-        from entify.cube.learn import learn as learn_model
+        from entify.classify.learn import learn as learn_model
     except ModuleNotFoundError as error:
-        raise SystemExit(f'entify: {error}. Learning needs extra packages: pip install -e ".[cube]" '
+        raise SystemExit(f"entify: {error}. Learning needs extra packages: {CLASSIFY_EXTRA} "
                          "(for AMD GPUs on Windows see scripts/install_rocm_torch.ps1)")
-    from entify.cube.scryfall import fetch_card_images
-
-    if not args.no_fetch:
-        manifest = fetch_card_images(args.pool)
-        fallbacks = sum(entry["lang"] != "de" for entry in manifest.values())
-        print(f"{len(manifest)} card images ready, {fallbacks} of them English fallbacks")
-    height, width = args.size
-    settings = TrainSettings(
-        height=height, width=width, batch=args.batch, steps=args.steps, head_epochs=args.head_epochs,
-        tune_epochs=args.tune_epochs, head_lr=args.head_lr, backbone_lr=args.backbone_lr, seed=args.seed,
-        device=args.device or "",
-    )
+    if not args.start.is_file():
+        raise SystemExit(f"entify: {args.start} not found")
+    # Only the options given: a continued run keeps the settings it was started with.
+    options = {name: getattr(args, name) for name in LEARN_OPTIONS + EFFECT_OPTIONS if getattr(args, name) is not None}
+    if args.size:
+        options["height"], options["width"] = args.size
     try:
-        out, files = learn_model(settings, args.pool, args.out)
-    except ValueError as error:
+        out, files = learn_model(args.labels, args.training_data, args.start, options, args.mask, args.test_data,
+                                 args.skip_no_data, args.out)
+    except (OSError, ValueError) as error:
         raise SystemExit(f"entify: {error}")
     print(f"\nModel written to {out}, report in {out / 'report.md'}")
     for label, file in files.items():
@@ -339,21 +324,39 @@ def learn(args):
 
 def identify(args):
     try:
-        from entify.cube.identify import CardIdentifier, IdentifyError, latest_model
+        from entify.classify.identify import Identifier, IdentifyError, latest_model
     except ModuleNotFoundError as error:
-        raise SystemExit(f'entify: {error}. Identifying cards needs extra packages: pip install -e ".[cube]"')
+        raise SystemExit(f"entify: {error}. Identifying images needs extra packages: {CLASSIFY_EXTRA}")
 
     try:
-        identifier = CardIdentifier(args.model or latest_model(), int8=not args.fp32)
-        mask = identifier.mask(args.cube_state) if args.cube_state else None
+        identifier = Identifier(args.model or latest_model(), int8=not args.fp32)
     except IdentifyError as error:
         raise SystemExit(f"entify: {error}")
-    scope = f", cards in {', '.join(args.cube_state)}" if mask is not None else ""
-    print(f"Model {identifier.model_dir}{scope}")
+    print(f"Model {identifier.model_dir}, mask {identifier.mask.name}")
     for path in image_paths(args):
         print(f"\n{path.name}:")
-        for rank, (probability, card) in enumerate(identifier.identify(load_image(path), args.top, mask), 1):
-            print(f"  {rank}. {probability:6.1%}  {card['name']}  ({card['scryfall_id']})")
+        for rank, (probability, class_index) in enumerate(identifier.identify_file(path, args.top), 1):
+            print(f"  {rank}. {probability:6.1%}  {identifier.labels[class_index]}")
+
+
+def check_certificate(args):
+    if bool(args.cert) != bool(args.key):
+        raise SystemExit("entify: --cert and --key go together")
+
+
+def collect(args):
+    check_certificate(args)
+    run_collect(args.host, args.port, args.out, args.labels, args.tags, args.num_samples, args.mask, args.model,
+                args.detect_confidence, args.cert, args.key)
+
+
+def test(args):
+    check_certificate(args)
+    try:
+        from entify.classify.tester import run_test
+    except ModuleNotFoundError as error:
+        raise SystemExit(f"entify: {error}. Testing needs extra packages: {CLASSIFY_EXTRA}")
+    run_test(args.model, args.labels, args.fp32, args.host, args.port, args.cert, args.key)
 
 
 def positive(text):
@@ -363,6 +366,32 @@ def positive(text):
     return value
 
 
+def non_negative(text):
+    value = float(text)
+    if value < 0:
+        raise argparse.ArgumentTypeError(f"{text} is negative")
+    return value
+
+
+def jpeg_quality(text):
+    value = int(text)
+    if not 0 <= value <= 100:
+        raise argparse.ArgumentTypeError(f"{text} is not between 0 and 100")
+    return value
+
+
+def add_serve_options(parser):
+    parser.add_argument(
+        "--host", default="127.0.0.1",
+        help="address to serve on, the PC's LAN address to reach it from a phone (default: 127.0.0.1)",
+    )
+    parser.add_argument("--port", type=int, default=1616, help="port to serve on (default: 1616)")
+    parser.add_argument(
+        "--cert", type=Path, help="TLS certificate (PEM) to serve with instead of a self-signed one, needs --key",
+    )
+    parser.add_argument("--key", type=Path, help="private key (PEM) of --cert")
+
+
 def shown(path):
     try:
         return path.relative_to(PROJECT_ROOT).as_posix()
@@ -370,14 +399,16 @@ def shown(path):
         return path
 
 
-def card_size(text):
+def input_size(text):
     try:
-        height, width = (int(value) for value in text.lower().split("x"))
-    except ValueError:
-        raise argparse.ArgumentTypeError(f"{text} is not a size like 448x320")
-    if height % 32 or width % 32:
-        raise argparse.ArgumentTypeError(f"{text}: height and width must be multiples of 32")
-    return height, width
+        return parse_size(text)
+    except ValueError as error:
+        raise argparse.ArgumentTypeError(str(error))
+
+
+def mask_help(command):
+    return (f"kind of object: the guide over the camera and the crop the model gets, {command}; one of "
+            f"{', '.join(builtin_masks())} or the path of a mask file (default: {DEFAULT_MASK})")
 
 
 def add_model_options(parser, model=True):
@@ -526,76 +557,186 @@ def build_parser():
     )
     tune_parser.set_defaults(handler=tune)
 
-    pool_parser = commands.add_parser(
-        "pool", help="collect the cards a cube classifier learns from the history of a cube app database",
-    )
-    pool_parser.add_argument(
-        "database", type=Path,
-        help="cube.sqlite of the cube app, opened read-only; use a copy or stop the app first",
-    )
-    pool_parser.add_argument(
-        "-o", "--out", type=Path, default=POOL_FILE, help=f"pool file to write (default: {shown(POOL_FILE)})",
-    )
-    pool_parser.set_defaults(handler=pool)
-
     defaults = TrainSettings()
     learn_parser = commands.add_parser(
-        "learn", help="train a card classifier for the cube pool from German card images (downloaded from Scryfall)",
+        "learn", help="train an image classifier from labelled images, one folder per label",
     )
     learn_parser.add_argument(
-        "--pool", type=Path, default=POOL_FILE, help=f"pool file from entify pool (default: {shown(POOL_FILE)})",
+        "--labels", type=Path, required=True, metavar="CSV",
+        help="CSV with one label per row (first column); every label is a class, in this order",
     )
     learn_parser.add_argument(
-        "--size", type=card_size, default=(defaults.height, defaults.width), metavar="HxW",
-        help=f"model input size, multiples of 32 (default: {defaults.height}x{defaults.width})",
+        "--training-data", type=Path, required=True, metavar="FOLDER",
+        help="folder with one subfolder of images per label, named as entify collect names them; images tagged "
+             "cropped (name_cropped.jpg) are used as they are, all others are cropped with the mask",
     )
     learn_parser.add_argument(
-        "--batch", type=int, default=defaults.batch, help=f"batch size (default: {defaults.batch})",
+        "--in", dest="start", type=Path, required=True, metavar="FILE",
+        help="base model to start a new run from (EfficientNet-Lite0, such as models/base/dhvazquez_mtg/best.pt), "
+             "or the checkpoint.pt of a stopped run to continue it with its settings",
+    )
+    learn_parser.add_argument("--mask", help=mask_help("for a new run"))
+    learn_parser.add_argument(
+        "--test-data", type=Path, metavar="FOLDER",
+        help="test images laid out like --training-data and kept apart from them; accuracy on them is measured "
+             "after every epoch",
     )
     learn_parser.add_argument(
-        "--steps", type=int, default=defaults.steps, help=f"batches per epoch (default: {defaults.steps})",
+        "--skip-no-data", action="store_true", help="leave out labels without images instead of stopping",
     )
     learn_parser.add_argument(
-        "--head-epochs", type=int, default=defaults.head_epochs,
+        "--size", type=input_size, metavar="HxW", help="model input size, multiples of 32 (default: the mask's)",
+    )
+    learn_parser.add_argument(
+        "--batch", type=positive, help=f"batch size (default: {defaults.batch})",
+    )
+    learn_parser.add_argument(
+        "--views", type=positive,
+        help="how often each training image is used per epoch on average, each time with other effects; sets the "
+             f"steps per epoch (default: {defaults.views})",
+    )
+    learn_parser.add_argument(
+        "--head-epochs", type=int,
         help=f"epochs that train only the embedding neck and class head (default: {defaults.head_epochs})",
     )
     learn_parser.add_argument(
-        "--tune-epochs", type=int, default=defaults.tune_epochs,
+        "--tune-epochs", type=int,
         help=f"epochs that also train the upper backbone (default: {defaults.tune_epochs})",
     )
     learn_parser.add_argument(
-        "--head-lr", type=float, default=defaults.head_lr,
+        "--head-lr", type=float,
         help=f"learning rate of the head (default: {defaults.head_lr})",
     )
     learn_parser.add_argument(
-        "--backbone-lr", type=float, default=defaults.backbone_lr,
+        "--backbone-lr", type=float,
         help=f"learning rate while fine-tuning the backbone (default: {defaults.backbone_lr})",
     )
     learn_parser.add_argument(
-        "--seed", type=int, default=defaults.seed, help=f"training seed (default: {defaults.seed})",
+        "--seed", type=int, help=f"training seed (default: {defaults.seed})",
     )
     learn_parser.add_argument("--device", help="torch device, e.g. cuda or cpu (default: the GPU if available)")
-    learn_parser.add_argument("--no-fetch", action="store_true", help="use the card images already downloaded")
     learn_parser.add_argument(
-        "--out", type=Path, metavar="FOLDER", help="folder for the model (default: models/cube_<N>)",
+        "--out", type=Path, metavar="FOLDER",
+        help=f"folder for the model (default: models/{MODEL_PREFIX}<N>, or the folder of a continued run); the "
+             "training state is saved there as checkpoint.pt after every epoch",
+    )
+    effects = defaults.effects
+    effect_options = learn_parser.add_argument_group(
+        "effects", "random changes to the training images, each drawn anew for every use; 0 turns an effect off",
+    )
+    effect_options.add_argument(
+        "--flip", action="store_true", default=None,
+        help="mirror half of the images left to right (off by default: wrong for text and cards)",
+    )
+    effect_options.add_argument(
+        "--rotate", type=non_negative, metavar="DEGREES",
+        help=f"strongest rotation either way (default: {effects.rotate})",
+    )
+    effect_options.add_argument(
+        "--shift", type=fraction, metavar="SHARE",
+        help=f"strongest shift, as a share of the image size (default: {effects.shift})",
+    )
+    effect_options.add_argument(
+        "--scale", type=fraction, metavar="SHARE",
+        help=f"strongest zoom in or out, as a share (default: {effects.scale})",
+    )
+    effect_options.add_argument(
+        "--perspective", type=fraction, metavar="SHARE",
+        help="farthest each corner moves for a perspective distortion, as a share of the image size "
+             f"(default: {effects.perspective})",
+    )
+    effect_options.add_argument(
+        "--brightness", type=fraction, metavar="SHARE",
+        help=f"strongest brightness change up or down, as a share (default: {effects.brightness})",
+    )
+    effect_options.add_argument(
+        "--contrast", type=fraction, metavar="SHARE",
+        help=f"strongest contrast change up or down, as a share (default: {effects.contrast})",
+    )
+    effect_options.add_argument(
+        "--warmth", type=fraction, metavar="SHARE",
+        help="strongest color temperature change, red up and blue down by this share or the reverse "
+             f"(default: {effects.warmth})",
+    )
+    effect_options.add_argument(
+        "--blur", type=non_negative, metavar="PIXELS",
+        help=f"strongest Gaussian blur, its sigma in pixels of the model input (default: {effects.blur})",
+    )
+    effect_options.add_argument(
+        "--noise", type=non_negative, metavar="LEVEL",
+        help=f"strongest noise, its standard deviation for pixel values from 0 to 1 (default: {effects.noise})",
+    )
+    effect_options.add_argument(
+        "--jpeg-compress", type=jpeg_quality, metavar="QUALITY",
+        help="lowest JPEG quality (1 to 100) for compression artefacts, drawn up to 100 "
+             f"(default: {effects.jpeg_compress})",
     )
     learn_parser.set_defaults(handler=learn)
 
     identify_parser = commands.add_parser(
-        "identify", help="identify cube cards in photos with a model from entify learn",
+        "identify", help="classify images with a model from entify learn",
     )
-    identify_parser.add_argument("path", type=Path, help="image file or folder of images, each showing one card")
     identify_parser.add_argument(
-        "-m", "--model", type=Path, metavar="FOLDER", help="model folder (default: the newest models/cube_<N>)",
+        "path", type=Path,
+        help="image file or folder of images; images tagged cropped are used as they are, all others are cropped with "
+             "the model's mask",
+    )
+    identify_parser.add_argument(
+        "-m", "--model", type=Path, metavar="FOLDER",
+        help=f"model folder (default: the newest models/{MODEL_PREFIX}<N>)",
     )
     identify_parser.add_argument("--top", type=positive, default=5, help="number of candidates to show (default: 5)")
-    identify_parser.add_argument(
-        "--cube-state", action="append", metavar="SLUG",
-        help="only consider cards in the current state of this cube, e.g. main (slug from the model's pool.json); "
-             "repeat for several cubes",
-    )
     identify_parser.add_argument("--fp32", action="store_true", help="use the float model instead of the int8 one")
     identify_parser.set_defaults(handler=identify)
+
+    collect_parser = commands.add_parser(
+        "collect", help="take labelled photos with a phone in the browser, saved to one folder per label",
+    )
+    add_serve_options(collect_parser)
+    collect_parser.add_argument(
+        "--out", type=Path, default=DEFAULT_PHOTOS_OUT, metavar="FOLDER",
+        help=f"folder for the photos (default: {shown(DEFAULT_PHOTOS_OUT)})",
+    )
+    collect_parser.add_argument(
+        "--labels", type=Path, metavar="CSV",
+        help="CSV with one label per row (first column), offered as suggestions and tracked in the progress list; "
+             "without it labels are only typed in",
+    )
+    collect_parser.add_argument(
+        "--tags", type=Path, metavar="JSON",
+        help='JSON object of tag groups, each a list of tags to choose from, such as {"light": ["daylight", "lamp"]}; '
+             "chosen tags are added to the file names, without it there are no tags",
+    )
+    collect_parser.add_argument(
+        "--num-samples", type=positive, default=5, metavar="COUNT",
+        help="photos wanted per label, for the progress list (default: 5)",
+    )
+    collect_parser.add_argument("--mask", help=mask_help("for the page and the file names"))
+    collect_parser.add_argument(
+        "-m", "--model", type=Path, metavar="FOLDER",
+        help="model folder from entify learn that detects the object in the camera, so its label need not be typed; "
+             "needs --labels",
+    )
+    collect_parser.add_argument(
+        "--detect-confidence", type=fraction, default=0.85, metavar="PROBABILITY",
+        help="probability the model's first guess needs in 3 frames in a row to count as detected (default: 0.85)",
+    )
+    collect_parser.set_defaults(handler=collect)
+
+    test_parser = commands.add_parser(
+        "test", help="show the top labels of one or more models from entify learn live on the phone camera",
+    )
+    test_parser.add_argument(
+        "-m", "--model", type=Path, required=True, action="append", metavar="FOLDER",
+        help="model folder from entify learn; give it more than once to compare models side by side",
+    )
+    test_parser.add_argument(
+        "--labels", type=Path, metavar="CSV",
+        help="CSV with one label per row (first column), suggested for the label shown (default: the models' labels)",
+    )
+    test_parser.add_argument("--fp32", action="store_true", help="use the float model instead of the int8 one")
+    add_serve_options(test_parser)
+    test_parser.set_defaults(handler=test)
     return parser
 
 

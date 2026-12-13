@@ -1,0 +1,8 @@
+{
+  "description": "A standing person, head to feet",
+  "overlay": {"shape": "rect", "aspect": "1:2", "fill": 0.9},
+  "margin": 0.1,
+  "size": "448x224",
+  "nothing": "_nobody",
+  "text": {"title": "People photos", "label": "Name", "nothing": "Nobody"}
+}

@@ -1,0 +1,7 @@
+{
+  "description": "The whole camera frame, without a guide",
+  "overlay": {"shape": "none"},
+  "size": "320x320",
+  "nothing": "_none",
+  "text": {"title": "Photos", "label": "Label", "nothing": "Nothing"}
+}

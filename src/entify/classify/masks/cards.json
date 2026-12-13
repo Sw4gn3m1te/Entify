@@ -1,0 +1,9 @@
+{
+  "description": "Playing and trading cards held flat in front of the camera",
+  "overlay": {"shape": "rounded", "aspect": "63:88", "fill": 0.8, "radius": 0.04},
+  "margin": 0.1,
+  "size": "448x320",
+  "nothing": "_no card",
+  "split": " // ",
+  "text": {"title": "Card photos", "label": "Card name", "nothing": "No card"}
+}

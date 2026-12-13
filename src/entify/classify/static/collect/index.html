@@ -1,0 +1,49 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Photos</title>
+  <link rel="stylesheet" href="/common/style.css">
+</head>
+<body>
+  <main>
+    <section class="label">
+      <div class="suggest">
+        <input id="label" placeholder="Label" autocomplete="off" autocapitalize="off" spellcheck="false"
+          enterkeyhint="done" role="combobox" aria-controls="suggestions" aria-autocomplete="list">
+        <ul id="suggestions" class="suggestions" role="listbox" hidden></ul>
+      </div>
+      <button type="button" id="detect" hidden>Detect</button>
+      <button type="button" id="nothing">Nothing</button>
+    </section>
+    <p id="label-info" class="muted"></p>
+
+    <section id="camera" class="camera">
+      <video id="video" autoplay playsinline muted></video>
+      <div id="guide" class="guide"></div>
+    </section>
+    <section class="actions">
+      <button type="button" id="snap" class="primary" disabled>Snap</button>
+      <button type="button" id="undo" disabled>Undo</button>
+    </section>
+    <p id="status" class="muted" role="status"></p>
+    <select id="camera-select" aria-label="Camera" hidden></select>
+    <section id="fallback" class="fallback" hidden>
+      <p>The live camera is not available here (<span id="fallback-reason"></span>). Photos are taken with the phone's
+        camera app instead, without the guide.</p>
+      <label class="button">Take photo<input id="file" type="file" accept="image/*" capture="environment" hidden></label>
+    </section>
+
+    <section id="tags" class="tags"></section>
+
+    <details id="progress">
+      <summary id="progress-summary"></summary>
+      <ul id="todo"></ul>
+    </details>
+    <p id="output" class="muted small"></p>
+  </main>
+  <canvas id="canvas" hidden></canvas>
+  <script type="module" src="/collect/app.js"></script>
+</body>
+</html>

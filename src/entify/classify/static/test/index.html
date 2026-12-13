@@ -1,0 +1,37 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Live test</title>
+  <link rel="stylesheet" href="/common/style.css">
+</head>
+<body>
+  <main>
+    <section class="label">
+      <div class="suggest">
+        <input id="label" placeholder="Label shown (optional)" autocomplete="off" autocapitalize="off" spellcheck="false"
+          enterkeyhint="done" role="combobox" aria-controls="suggestions" aria-autocomplete="list">
+        <ul id="suggestions" class="suggestions" role="listbox" hidden></ul>
+      </div>
+      <button type="button" id="clear">Clear</button>
+    </section>
+
+    <section id="camera" class="camera">
+      <video id="video" autoplay playsinline muted></video>
+      <div id="guide" class="guide"></div>
+    </section>
+    <p id="unavailable" class="error" hidden></p>
+
+    <table class="results">
+      <thead><tr id="names"></tr></thead>
+      <tbody id="rows"></tbody>
+      <tfoot><tr id="times"></tr></tfoot>
+    </table>
+    <p id="status" class="muted" role="status"></p>
+    <select id="camera-select" aria-label="Camera" hidden></select>
+  </main>
+  <canvas id="canvas" hidden></canvas>
+  <script type="module" src="/test/app.js"></script>
+</body>
+</html>
