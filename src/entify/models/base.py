@@ -3,7 +3,7 @@ from dataclasses import dataclass
 import numpy as np
 from PIL import Image
 
-from entify.models.labels import BACKGROUND
+from .labels import BACKGROUND
 
 
 @dataclass

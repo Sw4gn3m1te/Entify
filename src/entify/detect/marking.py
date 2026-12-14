@@ -7,7 +7,7 @@ from matplotlib.figure import Figure
 from matplotlib.patches import Rectangle
 from scipy import ndimage
 
-from entify.geometry import intersection_areas
+from .geometry import intersection_areas
 
 DIM_FACTOR = 0.35
 MASK_ALPHA = 0.4

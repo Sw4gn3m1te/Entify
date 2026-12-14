@@ -5,8 +5,9 @@ from pathlib import Path
 
 from PIL import Image
 
-from entify.classify.mask import crop_box
 from entify.images import find_images, open_upright
+
+from .mask import crop_box
 
 CROPPED_TAG = "cropped"
 

@@ -7,8 +7,9 @@ import sys
 import warnings
 from pathlib import Path
 
-from entify.models.labels import builtin_labels, read_labels
 from entify.storage import MODELS_DIR
+
+from .labels import builtin_labels, read_labels
 
 DEFAULT_MODEL = "dfine_small_coco"
 SETTINGS_FILE = "entify.json"
@@ -122,7 +123,7 @@ def load_task(spec, source):
 def build(spec, source, settings, categories, confidence, overlap, min_area):
     import keras_hub
 
-    from entify.models.keras_segmenter import KerasSegmenter
+    from .keras_segmenter import KerasSegmenter
 
     path = Path(source)
     if not is_plain_model(path):
@@ -147,8 +148,8 @@ def build(spec, source, settings, categories, confidence, overlap, min_area):
 def from_task(spec, task, categories, confidence, overlap, min_area):
     import keras_hub
 
-    from entify.models.keras_detector import KerasDetector
-    from entify.models.keras_segmenter import KerasSegmenter
+    from .keras_detector import KerasDetector
+    from .keras_segmenter import KerasSegmenter
 
     if isinstance(task, keras_hub.models.ObjectDetector):
         return KerasDetector(spec, task, categories, confidence, overlap)

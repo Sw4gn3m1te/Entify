@@ -9,9 +9,9 @@ import torch
 import torch.nn.functional as F
 from tqdm import tqdm
 
-from entify.classify.labels import fit_to_input, load_crop
-from entify.classify.model import Classifier, load_base
-from entify.classify.paths import CHECKPOINT_FILE
+from .labels import fit_to_input, load_crop
+from .model import Classifier, load_base
+from .paths import CHECKPOINT_FILE
 
 EVAL_BATCH = 64
 WARMUP_SHARE = 0.05

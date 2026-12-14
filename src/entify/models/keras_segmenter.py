@@ -2,8 +2,8 @@ import numpy as np
 from PIL import Image
 from scipy import ndimage
 
-from entify.models.base import Detections, EntityModel, letterbox, object_array, resize
-from entify.models.labels import BACKGROUND
+from .base import Detections, EntityModel, letterbox, object_array, resize
+from .labels import BACKGROUND
 
 DEFAULT_MIN_AREA_SHARE = 0.0005
 

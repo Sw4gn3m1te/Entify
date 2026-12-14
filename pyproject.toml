@@ -35,4 +35,4 @@ entify = "entify.cli:main"
 where = ["src"]
 
 [tool.setuptools.package-data]
-entify = ["static/*/*", "classify/masks/*"]
+entify = ["web/static/*/*", "classify/masks/*"]

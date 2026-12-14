@@ -15,8 +15,9 @@ from entify.images import load_image
 from entify.models.base import resize
 from entify.models.labels import COCO_CLASSES
 from entify.models.loading import SETTINGS_FILE
-from entify.pipeline import progress
 from entify.storage import DATA_DIR, MODELS_DIR, next_numbered_dir
+
+from .pipeline import progress
 
 REPORT_FILE = "tune_report.md"
 
@@ -216,7 +217,7 @@ def ground_truth_pairs(samples):
 
 
 def count_accuracy(model, find, samples, confidence):
-    from entify import comparison
+    from . import comparison
 
     predictions = {}
     for sample in progress(samples):

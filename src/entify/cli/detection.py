@@ -1,10 +1,11 @@
 import argparse
 from pathlib import Path
 
-from entify.cli.common import exits_on, fraction, image_paths
 from entify.images import save_image
 from entify.models import DEFAULT_MODEL, ModelError, load_model
-from entify.pipeline import object_finder, predict_dataset, process_images
+from entify.detect.pipeline import object_finder, predict_dataset, process_images
+
+from .common import exits_on, fraction, image_paths
 
 DEFAULT_CSV = Path("outputs/results.csv")
 DEFAULT_OUT = Path("outputs")
@@ -52,7 +53,7 @@ def save_csv(counts, path):
 
 
 def count(args):
-    from entify.counting import totals
+    from entify.detect.counting import totals
 
     paths = image_paths(args)
     model = open_model(args, args.confidence)
@@ -64,7 +65,7 @@ def count(args):
 
 
 def mark(args):
-    from entify.marking import render
+    from entify.detect.marking import render
 
     paths = image_paths(args)
     model = open_model(args, args.confidence)
@@ -88,7 +89,7 @@ def mark(args):
 
 
 def compare(args):
-    from entify import comparison
+    from entify.detect import comparison
 
     truth, files = comparison.load_ground_truth(args.path / "annotations.json")
     thresholds = sorted(set(args.thresholds))
@@ -123,19 +124,19 @@ def check(args):
 
 
 def tune(args):
-    from entify import training
+    from entify.detect.tune import TuneSettings, checked_samples, fine_tune
 
-    checked = training.checked_samples(args.path)
+    checked = checked_samples(args.path)
     if not checked:
         raise SystemExit(f"entify: no image in {args.path} is ticked as checked (the checkbox in entify check)")
     model = open_model(args, args.confidence)
-    settings = training.TuneSettings(
+    settings = TuneSettings(
         epochs=args.epochs, learning_rate=args.lr, freeze_backbone=not args.unfreeze_all, mix_coco=args.mix_coco,
         check_coco=args.check_coco, coco=args.coco, val_split=args.val_split, seed=args.seed,
         confidence=args.confidence,
     )
     with exits_on(ValueError):
-        _, report = training.fine_tune(
+        _, report = fine_tune(
             model, args.path, checked, settings, lambda path: model_from(args, path, args.confidence),
             lambda tuned: finder(args, tuned), args.out,
         )

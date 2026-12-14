@@ -5,10 +5,11 @@ import numpy as np
 import onnxruntime as ort
 from PIL import Image
 
-from entify.classify.labels import fit_to_input, load_crop
-from entify.classify.mask import crop_box, stored_mask
-from entify.classify.paths import CLASSES_FILE, FP32_FILE, INT8_FILE, MODEL_PREFIX, model_number
 from entify.storage import MODELS_DIR
+
+from .labels import fit_to_input, load_crop
+from .mask import crop_box, stored_mask
+from .paths import CLASSES_FILE, FP32_FILE, INT8_FILE, MODEL_PREFIX, model_number
 
 
 class IdentifyError(ValueError):

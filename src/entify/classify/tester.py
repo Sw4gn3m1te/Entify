@@ -1,12 +1,13 @@
 from fastapi import Request
 from fastapi.concurrency import run_in_threadpool
 
-from entify.classify.frames import frame_from
-from entify.classify.identify import Identifier
-from entify.classify.labels import read_labels
-from entify.classify.mask import page_mask
-from entify.classify.recognize import Recognizer
 from entify.web import page_app, serve_phone_page
+
+from .frames import frame_from
+from .identify import Identifier
+from .labels import read_labels
+from .mask import page_mask
+from .recognize import Recognizer
 
 TOP = 3
 

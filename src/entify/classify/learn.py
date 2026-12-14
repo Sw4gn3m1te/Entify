@@ -4,13 +4,13 @@ from pathlib import Path
 
 import torch
 
-from entify.classify.augment import PhotoAugmenter
-from entify.classify.export import export_model, measure_files
-from entify.classify.labels import is_cropped, labelled_images, read_labels
-from entify.classify.mask import DEFAULT_MASK, Mask, load_mask, mask_to_dict, stored_mask
-from entify.classify.paths import CHECKPOINT_FILE, FP32_FILE, INT8_FILE, METRICS_FILE, REPORT_FILE, next_model_dir
-from entify.classify.settings import Effects, TrainSettings, settings_from_dict
-from entify.classify.train import Checkpoint, ClassSampler, image_tensors, pick_device, train, training_state
+from .augment import PhotoAugmenter
+from .export import export_model, measure_files
+from .labels import is_cropped, labelled_images, read_labels
+from .mask import DEFAULT_MASK, Mask, load_mask, mask_to_dict, stored_mask
+from .paths import CHECKPOINT_FILE, FP32_FILE, INT8_FILE, METRICS_FILE, REPORT_FILE, next_model_dir
+from .settings import Effects, TrainSettings, settings_from_dict
+from .train import Checkpoint, ClassSampler, image_tensors, pick_device, train, training_state
 
 MIN_INT8_AGREEMENT = 0.98
 EFFECT_NAMES = {item.name for item in fields(Effects)}

@@ -5,7 +5,8 @@ from entify.classify.collect import DEFAULT_OUT as DEFAULT_PHOTOS_OUT
 from entify.classify.mask import DEFAULT_MASK, builtin_masks, parse_size
 from entify.classify.paths import MODEL_PREFIX, REPORT_FILE
 from entify.classify.settings import TrainSettings
-from entify.cli.common import add_serve_options, bounded, check_certificate, exits_on, fraction, image_paths, \
+
+from .common import add_serve_options, bounded, check_certificate, exits_on, fraction, image_paths, \
     needs_extra, non_negative, positive, shown
 
 ROCM_HINT = " (for AMD GPUs on Windows see scripts/install_rocm_torch.ps1)"

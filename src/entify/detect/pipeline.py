@@ -10,8 +10,8 @@ def progress(items):
 
 def object_finder(model, tile=False, overlap=0.5, sharpen=None):
     """find(image) -> Detections of the model, optionally on a sharpened image and in tiles."""
-    from entify.sharpening import sharpen as sharpened
-    from entify.tiling import detect_tiled
+    from .sharpening import sharpen as sharpened
+    from .tiling import detect_tiled
 
     def find(image):
         if sharpen:
@@ -37,7 +37,7 @@ def predict_dataset(find, dataset, files, thresholds):
 
 def process_images(find, paths, categories, handle_image):
     """Counts per image and category; handle_image(path, image, detections) returns the line printed per image."""
-    from entify.counting import count_by_category
+    from .counting import count_by_category
 
     results = {}
     for n, path in enumerate(progress(paths), 1):

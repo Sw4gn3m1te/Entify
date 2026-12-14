@@ -1,7 +1,8 @@
 import argparse
 
 from entify import __version__
-from entify.cli import classification, detection
+
+from . import classification, detection
 
 
 def build_parser():

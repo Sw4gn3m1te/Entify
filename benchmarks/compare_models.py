@@ -17,11 +17,11 @@ import numpy as np
 from entify import __version__
 from entify.cli.common import fraction
 from entify.cli.detection import DEFAULT_THRESHOLDS, add_model_options
+from entify.detect.geometry import iou
+from entify.detect.pipeline import object_finder, progress
 from entify.formats.coco import box_from_bbox
-from entify.geometry import iou
 from entify.images import load_image
 from entify.models import DEFAULT_MODEL, ModelError, load_model
-from entify.pipeline import object_finder, progress
 
 BENCHMARK_DIR = Path(__file__).resolve().parent
 REPO_DIR = BENCHMARK_DIR.parent

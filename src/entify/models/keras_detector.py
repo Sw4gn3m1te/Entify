@@ -1,7 +1,7 @@
 import numpy as np
 
-from entify.models.base import Detections, EntityModel, resize
-from entify.models.nms import SelectedClassesNMS
+from .base import Detections, EntityModel, resize
+from .nms import SelectedClassesNMS
 
 
 class KerasDetector(EntityModel):

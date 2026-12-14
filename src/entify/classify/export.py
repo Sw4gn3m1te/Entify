@@ -11,9 +11,10 @@ from onnxruntime.quantization import CalibrationDataReader, QuantFormat, QuantTy
 from onnxruntime.quantization.shape_inference import quant_pre_process
 
 from entify import __version__
-from entify.classify.mask import mask_to_dict
-from entify.classify.paths import CLASSES_FILE, FP32_FILE, INT8_FILE, WEIGHTS_FILE
-from entify.classify.train import EVAL_BATCH, batches
+
+from .mask import mask_to_dict
+from .paths import CLASSES_FILE, FP32_FILE, INT8_FILE, WEIGHTS_FILE
+from .train import EVAL_BATCH, batches
 
 OPSET = 17
 CALIBRATION_IMAGES = 256

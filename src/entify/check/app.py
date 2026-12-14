@@ -9,9 +9,10 @@ from PIL import Image
 from pydantic import BaseModel
 
 from entify.images import load_image, open_upright, orientation, upright_size
-from entify.check.snap import BoxSnapper, Cancelled
-from entify.check.store import CheckStore
 from entify.web import page_app, serve
+
+from .snap import BoxSnapper, Cancelled
+from .store import CheckStore
 
 
 class CheckObject(BaseModel):
