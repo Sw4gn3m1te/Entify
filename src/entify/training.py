@@ -10,7 +10,7 @@ import numpy as np
 from tqdm import tqdm
 
 from entify.check.store import ANNOTATIONS_FILE
-from entify.coco import read_coco
+from entify.formats.coco import read_coco
 from entify.images import load_image
 from entify.models.base import resize
 from entify.models.labels import COCO_CLASSES
@@ -123,12 +123,12 @@ def training_example(sample, model):
     image = load_image(sample.path)
     height, width = image.shape[:2]
     x = resize(image, model.input_size).astype(np.float32)[None] / 255
-    known = [item for item in sample.objects if item[0] in model.categories]
+    known = [item for item in sample.objects if item[0] in model.label_of]
     boxes = np.array(
         [[(x1 + x2) / 2 / width, (y1 + y2) / 2 / height, (x2 - x1) / width, (y2 - y1) / height]
          for _, x1, y1, x2, y2 in known], dtype=np.float32,
     ).reshape(1, -1, 4)
-    labels = np.array([model.categories.index(name) for name, *_ in known], dtype=np.int32).reshape(1, -1)
+    labels = np.array([model.label_of[name] for name, *_ in known], dtype=np.int32).reshape(1, -1)
     return x, {"boxes": np.clip(boxes, 0, 1), "labels": labels}
 
 
@@ -191,7 +191,7 @@ def tune(model, train, epochs, learning_rate, freeze_backbone, seed):
         # D-FINE overrides compute_loss(), which Keras calls during fit(); compile() only needs the optimizer.
         task.compile(optimizer=keras.optimizers.Adam(learning_rate, clipnorm=0.1))
         data = dataset(train, model, seed)
-        steps = sum(1 for sample in train if any(item[0] in model.categories for item in sample.objects))
+        steps = sum(1 for sample in train if any(item[0] in model.label_of for item in sample.objects))
         history = task.fit(data.repeat(epochs), epochs=epochs, steps_per_epoch=steps, verbose=0,
                            callbacks=[progress_bar(steps)])
     finally:
@@ -224,7 +224,7 @@ def count_accuracy(model, find, samples, confidence):
         # On images checked only for some categories, only those are counted (the others are not ground truth).
         if sample.checked is not None:
             detections = detections.where(np.isin(detections.labels,
-                                                  [model.categories.index(name) for name in sample.checked]))
+                                                  [model.label_of[name] for name in sample.checked]))
         predictions[sample.path.name] = detections
     summary, *_ = comparison.compare(ground_truth_pairs(samples), predictions, [confidence], model.categories)
     row = summary.iloc[0]

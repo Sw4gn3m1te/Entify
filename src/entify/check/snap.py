@@ -6,7 +6,7 @@ import numpy as np
 from PIL import Image
 
 from entify.models.base import letterbox
-from entify.quiet import silenced_stderr
+from entify.models.loading import silenced_stderr
 
 SAM_PRESET = "sam_base_sa1b"
 SAM_SIZE = 1024

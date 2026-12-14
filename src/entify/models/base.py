@@ -55,6 +55,7 @@ class EntityModel:
     def __init__(self, name, categories):
         self.name = name
         self.categories = tuple(categories)
+        self.label_of = {name: label for label, name in enumerate(self.categories)}
         self.selected = None
 
     @property
@@ -63,7 +64,7 @@ class EntityModel:
 
     def select(self, categories):
         """Restrict detection to the given category names. None selects all."""
-        self.selected = None if categories is None else [self.categories.index(name) for name in categories]
+        self.selected = None if categories is None else [self.label_of[name] for name in categories]
 
     def detect(self, image):
         raise NotImplementedError

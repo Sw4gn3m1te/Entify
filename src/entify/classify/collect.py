@@ -2,15 +2,17 @@ import json
 import re
 import threading
 from datetime import datetime
-from http import HTTPStatus
 from pathlib import Path
-from urllib.parse import parse_qs, unquote, urlparse
 
+from fastapi import HTTPException, Request
+from fastapi.concurrency import run_in_threadpool
+
+from entify.classify.frames import frame_from
 from entify.classify.labels import folder_name, read_labels
 from entify.classify.mask import DEFAULT_MASK, load_mask, page_mask
 from entify.classify.paths import CLASSIFY_DIR
 from entify.classify.recognize import Recognizer
-from entify.classify.server import PageHandler, serve
+from entify.web import page_app, read_body, serve_phone_page
 
 DEFAULT_OUT = CLASSIFY_DIR / "photos"
 MAX_PHOTO_BYTES = 40 * 1024 * 1024
@@ -102,52 +104,43 @@ class PhotoStore:
                 path.parent.rmdir()
 
 
-def handler_class(store, labels, tags, samples, mask, detector):
-    class CollectHandler(PageHandler):
-        page = "collect"
+def create_app(store, labels, tags, samples, mask, detector):
+    app = page_app("Entify collect", "collect")
 
-        def session(self):
-            return {
-                "labels": labels, "counts": store.counts(), "samples": samples, "tags": tags,
-                "mask": page_mask(mask), "output": str(store.out), "detect": detector is not None,
-                "detectFrames": DETECT_FRAMES,
-            }
+    @app.get("/api/session")
+    def session():
+        return {
+            "labels": labels, "counts": store.counts(), "samples": samples, "tags": tags,
+            "mask": page_mask(mask), "output": str(store.out), "detect": detector is not None,
+            "detectFrames": DETECT_FRAMES,
+        }
 
-        def do_POST(self):
-            url = urlparse(self.path)
-            if url.path == "/api/detect" and detector:
-                return self.detect()
-            if url.path != "/api/photos":
-                return self.send_error(HTTPStatus.NOT_FOUND)
-            data = self.read_body(MAX_PHOTO_BYTES)
-            if data is None:
-                return
-            query = parse_qs(url.query)
-            try:
-                path = store.save(query.get("label", [""])[0], query.get("tags", [""])[0].split(","), data)
-            except ValueError as error:
-                return self.send_json({"error": str(error)}, HTTPStatus.BAD_REQUEST)
-            print(f"Saved {path.parent.name}/{path.name} ({len(data) / 1024:.0f} KB)")
-            self.send_json({"folder": path.parent.name, "file": path.name, "counts": store.counts()})
+    if detector:
+        @app.post("/api/detect")
+        async def detect(request: Request):
+            image = await frame_from(request)
+            return await run_in_threadpool(detector.detect, image)
 
-        def detect(self):
-            image = self.read_frame_body()
-            if image is not None:
-                self.send_json(detector.detect(image))
+    @app.post("/api/photos")
+    async def save(request: Request, label: str = "", tags: str = ""):
+        data = await read_body(request, MAX_PHOTO_BYTES)
+        try:
+            path = await run_in_threadpool(store.save, label, tags.split(","), data)
+        except ValueError as error:
+            raise HTTPException(400, str(error)) from None
+        print(f"Saved {path.parent.name}/{path.name} ({len(data) / 1024:.0f} KB)")
+        return {"folder": path.parent.name, "file": path.name, "counts": store.counts()}
 
-        def do_DELETE(self):
-            parts = urlparse(self.path).path.split("/")
-            if len(parts) != 5 or parts[:3] != ["", "api", "photos"]:
-                return self.send_error(HTTPStatus.NOT_FOUND)
-            folder, file = unquote(parts[3]), unquote(parts[4])
-            try:
-                store.delete(folder, file)
-            except FileNotFoundError:
-                return self.send_json({"error": "no such photo"}, HTTPStatus.NOT_FOUND)
-            print(f"Deleted {folder}/{file}")
-            self.send_json({"counts": store.counts()})
+    @app.delete("/api/photos/{folder}/{file}")
+    def delete(folder: str, file: str):
+        try:
+            store.delete(folder, file)
+        except FileNotFoundError:
+            raise HTTPException(404, "no such photo") from None
+        print(f"Deleted {folder}/{file}")
+        return {"counts": store.counts()}
 
-    return CollectHandler
+    return app
 
 
 def load_detector(labels, mask, model_dir, confidence):
@@ -191,4 +184,5 @@ def run_collect(host, port, out, labels_file=None, tags_file=None, samples=5, ma
     store = PhotoStore(out, tags, mask.split)
     detector = load_detector(labels, mask, model_dir, confidence)
     print(f"Mask {mask.name}; photos are saved to {store.out}")
-    serve(handler_class(store, labels, tags, samples, mask, detector), host, port, cert_file, key_file)
+    app = create_app(store, labels, tags, samples, mask, detector)
+    serve_phone_page(app, "collect", host, port, cert_file, key_file)

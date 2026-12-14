@@ -2,19 +2,16 @@ import io
 import threading
 import time
 import webbrowser
-from pathlib import Path
 
-from fastapi import FastAPI, HTTPException
+from fastapi import HTTPException
 from fastapi.responses import FileResponse, Response
-from fastapi.staticfiles import StaticFiles
 from PIL import Image
 from pydantic import BaseModel
 
 from entify.images import load_image, open_upright, orientation, upright_size
 from entify.check.snap import BoxSnapper, Cancelled
 from entify.check.store import CheckStore
-
-STATIC_DIR = Path(__file__).parent / "static"
+from entify.web import page_app, serve
 
 
 class CheckObject(BaseModel):
@@ -178,7 +175,7 @@ def image_response(path):
 
 
 def create_app(session):
-    app = FastAPI(title="Entify check")
+    app = page_app("Entify check", "check")
 
     @app.get("/api/session")
     def summary():
@@ -203,18 +200,15 @@ def create_app(session):
         except Cancelled:
             raise HTTPException(409, "another image was opened while this one was being prepared")
 
-    app.mount("/", StaticFiles(directory=STATIC_DIR, html=True), name="static")
     return app
 
 
 def run_check(paths, model, find, out_dir, port=8123, open_browser=True, verbose=False, scope=None):
     """Serves the check app; find(image) gives the model's detections."""
-    import uvicorn
-
     store = CheckStore(out_dir, model.selectable_categories, model.name)
     app = create_app(CheckSession(paths, model, find, store, BoxSnapper(verbose), scope))
     url = f"http://127.0.0.1:{port}/"
     print(f"Check {len(paths)} images at {url}  (corrections are saved to {store.path}, stop with Ctrl+C)")
     if open_browser:
         threading.Timer(1.0, webbrowser.open, [url]).start()
-    uvicorn.run(app, host="127.0.0.1", port=port, log_level="warning")
+    serve(app, "127.0.0.1", port)

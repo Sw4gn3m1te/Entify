@@ -1,30 +1,29 @@
-from http import HTTPStatus
-from urllib.parse import urlparse
+from fastapi import Request
+from fastapi.concurrency import run_in_threadpool
 
+from entify.classify.frames import frame_from
 from entify.classify.identify import Identifier
 from entify.classify.labels import read_labels
 from entify.classify.mask import page_mask
 from entify.classify.recognize import Recognizer
-from entify.classify.server import PageHandler, serve
+from entify.web import page_app, serve_phone_page
 
 TOP = 3
 
 
-def handler_class(recognizer, session):
-    class TestHandler(PageHandler):
-        page = "test"
+def create_app(recognizer, session):
+    app = page_app("Entify test", "test")
 
-        def session(self):
-            return session
+    @app.get("/api/session")
+    def summary():
+        return session
 
-        def do_POST(self):
-            if urlparse(self.path).path != "/api/predict":
-                return self.send_error(HTTPStatus.NOT_FOUND)
-            image = self.read_frame_body()
-            if image is not None:
-                self.send_json({"models": recognizer.recognize(image, TOP)})
+    @app.post("/api/predict")
+    async def predict(request: Request):
+        image = await frame_from(request)
+        return {"models": await run_in_threadpool(recognizer.recognize, image, TOP)}
 
-    return TestHandler
+    return app
 
 
 def run_test(model_dirs, labels_file=None, fp32=False, host="127.0.0.1", port=1616, cert_file=None, key_file=None):
@@ -43,4 +42,4 @@ def run_test(model_dirs, labels_file=None, fp32=False, host="127.0.0.1", port=16
         "labels": sorted(suggestions, key=str.casefold), "models": [identifier.name for identifier in identifiers],
         "mask": page_mask(first.mask),
     }
-    serve(handler_class(Recognizer(identifiers), session), host, port, cert_file, key_file)
+    serve_phone_page(create_app(Recognizer(identifiers), session), "test", host, port, cert_file, key_file)

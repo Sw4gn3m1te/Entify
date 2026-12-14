@@ -1,7 +1,7 @@
 import argparse
 from pathlib import Path
 
-from entify.cli.common import exits_on, fraction, image_paths, needs_extra
+from entify.cli.common import exits_on, fraction, image_paths
 from entify.images import save_image
 from entify.models import DEFAULT_MODEL, ModelError, load_model
 from entify.pipeline import object_finder, predict_dataset, process_images
@@ -75,7 +75,7 @@ def mark(args):
     suffix = "all" if all_sorts else "_".join(sort.replace(" ", "_") for sort in sorts)
 
     def save_marked(path, image, detections):
-        groups = [(sort, detections.only(model.categories.index(sort))) for sort in sorts]
+        groups = [(sort, detections.only(model.label_of[sort])) for sort in sorts]
         if all_sorts:
             groups = [(sort, selected) for sort, selected in groups if len(selected.labels)]
         target = args.out / f"{path.stem}_{suffix}.jpg"
@@ -111,8 +111,8 @@ def compare(args):
 
 
 def check(args):
-    with needs_extra("check", "The check app"):
-        from entify.check.server import run_check
+    from entify.check.app import run_check
+
     paths = image_paths(args)
     model = open_model(args, args.confidence)
     scope = None if not args.sort or ALL_SORTS in args.sort else list(dict.fromkeys(args.sort))

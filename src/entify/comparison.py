@@ -5,7 +5,7 @@ import pandas as pd
 from matplotlib.figure import Figure
 from scipy.stats import pearsonr
 
-from entify.coco import read_coco
+from entify.formats.coco import read_coco
 
 SURFACE = "#fcfcfb"
 PRIMARY_INK = "#0b0b0b"

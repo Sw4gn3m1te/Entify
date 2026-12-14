@@ -20,10 +20,12 @@ dependencies = [
     "matplotlib",
     "pillow",
     "tqdm",
+    # Web server for the pages of check (review detections), collect and test (phone camera pages)
+    "fastapi",
+    "uvicorn",
 ]
 
 [project.optional-dependencies]
-check = ["fastapi", "uvicorn"]
 classify = ["torch", "torchvision", "onnx", "onnxruntime", "onnxscript", "cryptography"]
 
 [project.scripts]
@@ -33,4 +35,4 @@ entify = "entify.cli:main"
 where = ["src"]
 
 [tool.setuptools.package-data]
-entify = ["check/static/*", "classify/static/*/*", "classify/masks/*"]
+entify = ["static/*/*", "classify/masks/*"]

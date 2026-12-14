@@ -10,7 +10,7 @@ export function showStatus(text, error = false) {
 export async function requestJson(url, options = {}) {
   const response = await fetch(url, options);
   const result = await response.json();
-  if (!response.ok) throw new Error(result.error ?? response.statusText);
+  if (!response.ok) throw new Error(result.detail ?? response.statusText);
   return result;
 }
 

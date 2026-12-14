@@ -2,7 +2,7 @@ import json
 from datetime import date
 from pathlib import Path
 
-from entify.coco import bbox_from_box, box_from_bbox, category_names
+from entify.formats.coco import CocoCategories, bbox_from_box, box_from_bbox, category_names
 
 ANNOTATIONS_FILE = "annotations.json"
 
@@ -19,15 +19,16 @@ class CheckStore:
     def __init__(self, folder, categories, model_name):
         self.path = Path(folder) / ANNOTATIONS_FILE
         self.model_name = model_name
-        self.categories = list(categories)
+        self.categories = CocoCategories.from_names(categories)
         self.images = {}
         if self.path.exists():
-            self.load()
+            self.load(categories)
 
-    def load(self):
+    def load(self, categories):
         coco = json.loads(self.path.read_text(encoding="utf-8"))
         names = category_names(coco)
-        self.categories += [name for name in names.values() if name not in self.categories]
+        self.categories = CocoCategories.from_coco(coco)
+        self.categories.add(categories)
         by_image = {image["id"]: image for image in coco["images"]}
         for image in coco["images"]:
             self.images[image["file_name"]] = {
@@ -51,13 +52,9 @@ class CheckStore:
         self.images[str(Path(image_path).resolve())] = {
             "width": width, "height": height, "complete": complete, "checked": sorted(set(checked)), "objects": objects,
         }
-        for item in objects:
-            if item["category"] not in self.categories:
-                self.categories.append(item["category"])
         self.save()
 
     def save(self):
-        category_ids = {name: index for index, name in enumerate(self.categories, 1)}
         images, annotations = [], []
         for image_id, (file_name, image) in enumerate(sorted(self.images.items()), 1):
             images.append({
@@ -69,8 +66,8 @@ class CheckStore:
             for item in image["objects"]:
                 x1, y1, x2, y2 = item["box"]
                 annotation = {
-                    "id": len(annotations) + 1, "image_id": image_id, "category_id": category_ids[item["category"]],
-                    "bbox": bbox_from_box(item["box"]),
+                    "id": len(annotations) + 1, "image_id": image_id,
+                    "category_id": self.categories.id(item["category"]), "bbox": bbox_from_box(item["box"]),
                     "area": round((x2 - x1) * (y2 - y1), 2), "iscrowd": 0, "entify_source": item["source"],
                 }
                 if item.get("score") is not None:
@@ -80,7 +77,7 @@ class CheckStore:
             "info": {"description": f"Entify check with model {self.model_name}", "date_created": date.today().isoformat()},
             "images": images,
             "annotations": annotations,
-            "categories": [{"id": index, "name": name} for name, index in category_ids.items()],
+            "categories": self.categories.to_coco(),
         }
         self.path.parent.mkdir(parents=True, exist_ok=True)
         partial = self.path.with_suffix(".part")
