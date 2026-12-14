@@ -197,3 +197,8 @@ def render(image, groups, show_confidence=False, dim_rest=False):
     if show_category or show_confidence:
         draw_labels(canvas, groups, colors, occupied, show_category, show_confidence, line_pixels)
     return canvas.figure
+
+
+def save_figure(figure, path):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    figure.savefig(path, dpi=figure.dpi, pil_kwargs={"quality": 95, "subsampling": 0})

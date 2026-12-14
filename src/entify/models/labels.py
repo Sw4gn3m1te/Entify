@@ -28,9 +28,9 @@ BUILTIN_LABELS = (
 )
 
 
-def builtin_labels(preset):
+def get_builtin_labels(preset):
     for pattern, labels in BUILTIN_LABELS:
-        if re.fullmatch(pattern, Path(str(preset)).name.removesuffix("/")):
+        if re.fullmatch(pattern, Path(str(preset)).name):
             return labels
     return None
 
@@ -40,9 +40,10 @@ def read_labels(path):
     text = path.read_text(encoding="utf-8")
     if path.suffix.lower() == ".json":
         labels = json.loads(text)
-        labels = labels.get("labels", labels) if isinstance(labels, dict) else labels
+        if isinstance(labels, dict):
+            labels = labels.get("labels")
     else:
         labels = [line.strip() for line in text.splitlines() if line.strip()]
-    if not labels or not all(isinstance(label, str) for label in labels):
+    if not isinstance(labels, list) or not labels or not all(isinstance(label, str) for label in labels):
         raise ValueError(f"{path} must contain a list of category names")
     return tuple(labels)

@@ -48,7 +48,7 @@ class Mask:
         return self.shape == "none"
 
 
-def builtin_masks():
+def get_builtin_masks():
     return sorted(path.stem for path in MASKS_DIR.glob("*.json"))
 
 
@@ -84,6 +84,8 @@ def mask_from_dict(data, name):
     if not isinstance(data, dict):
         raise ValueError("expected a JSON object")
     overlay = data.get("overlay", {})
+    if not isinstance(overlay, dict):
+        raise ValueError("overlay must be an object")
     shape = overlay.get("shape")
     if shape not in SHAPES:
         raise ValueError(f"overlay.shape must be one of {', '.join(SHAPES)}")
@@ -111,8 +113,9 @@ def load_mask(name_or_path):
     """A built-in mask by name, or a mask file by path; raises ValueError if it is unknown or invalid."""
     path = Path(name_or_path)
     if path.suffix.lower() != ".json":
-        if str(name_or_path) not in builtin_masks():
-            raise ValueError(f"unknown mask {name_or_path!r}, built in are {', '.join(builtin_masks())} "
+        builtin = get_builtin_masks()
+        if str(name_or_path) not in builtin:
+            raise ValueError(f"unknown mask {name_or_path!r}, built in are {', '.join(builtin)} "
                              "(or give the path of a mask file)")
         path = MASKS_DIR / f"{name_or_path}.json"
     try:
@@ -143,6 +146,8 @@ def stored_mask(data):
     all of them used."""
     if data is None:
         return load_mask(DEFAULT_MASK)
+    if not isinstance(data, dict):
+        raise ValueError("the stored mask is not an object")
     return mask_from_dict(data, data.get("name", "custom"))
 
 

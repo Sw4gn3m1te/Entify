@@ -1,20 +1,25 @@
 from pathlib import Path
 
 import numpy as np
-from PIL import Image, ImageOps
+from PIL import ExifTags, Image, ImageOps
 
 IMAGE_SUFFIXES = {".jpg", ".jpeg", ".png", ".bmp", ".tif", ".tiff", ".webp"}
-EXIF_ORIENTATION = 0x0112
+# 1 normal, 2 mirrored, 3 rotated 180°, 4 flipped, 5 mirrored+90°, 6 90°, 7 mirrored+270°, 8 270°
 TRANSPOSED_ORIENTATIONS = (5, 6, 7, 8)
 
 
-def find_images(path):
+def is_image_file(path):
+    return path.suffix.lower() in IMAGE_SUFFIXES and path.is_file()
+
+
+# if path is an image file returns [path] 
+def get_image_paths(path):
     path = Path(path)
+    if not path.exists():
+        raise FileNotFoundError(f"No such file or directory: {path}")
     if path.is_dir():
-        return sorted(p for p in path.iterdir() if p.suffix.lower() in IMAGE_SUFFIXES)
-    if path.is_file():
-        return [path]
-    raise FileNotFoundError(f"No such file or directory: {path}")
+        return sorted(p for p in path.iterdir() if is_image_file(p))
+    return [path] if is_image_file(path) else []
 
 
 def open_upright(source):
@@ -27,17 +32,13 @@ def load_image(path):
     return np.asarray(open_upright(path))
 
 
-def orientation(image):
-    return image.getexif().get(EXIF_ORIENTATION, 1)
+def get_exif_orientation(image):
+    return image.getexif().get(ExifTags.Base.Orientation, 1)
 
 
-def upright_size(path):
+def get_upright_size(path):
     """(width, height) after EXIF rotation, without decoding the pixels."""
     with Image.open(path) as image:
-        width, height = image.size
-        return (height, width) if orientation(image) in TRANSPOSED_ORIENTATIONS else (width, height)
-
-
-def save_image(figure, path):
-    path.parent.mkdir(parents=True, exist_ok=True)
-    figure.savefig(path, dpi=figure.dpi, pil_kwargs={"quality": 95, "subsampling": 0})
+        if get_exif_orientation(image) in TRANSPOSED_ORIENTATIONS:
+            return image.height, image.width
+        return image.size

@@ -75,9 +75,10 @@ class BoxSnapper:
                 with contextlib.nullcontext() if self.verbose else silenced_stderr():
                     import keras_hub
 
-                    from entify.models.loading import local_preset
+                    from entify.models.loading import get_local_preset
 
-                    self.backbone = keras_hub.models.SAMImageSegmenter.from_preset(local_preset(SAM_PRESET)).backbone
+                    preset = get_local_preset(SAM_PRESET)
+                    self.backbone = keras_hub.models.SAMImageSegmenter.from_preset(preset).backbone
 
     def cached(self, key):
         with self.cache_lock:

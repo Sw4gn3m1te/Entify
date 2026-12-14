@@ -7,10 +7,11 @@ from pathlib import Path
 from fastapi import HTTPException, Request
 from fastapi.concurrency import run_in_threadpool
 
+from entify.images import get_image_paths
 from entify.web import page_app, read_body, serve_phone_page
 
 from .frames import frame_from
-from .labels import folder_name, read_labels
+from .labels import folder_name, read_label_csv
 from .mask import DEFAULT_MASK, load_mask, page_mask
 from .paths import CLASSIFY_DIR
 from .recognize import Recognizer
@@ -51,7 +52,7 @@ def load_tags(tags_file):
 
 
 def load_labels(labels_file, split):
-    return sorted(read_labels(labels_file, split), key=str.casefold)
+    return sorted(read_label_csv(labels_file, split), key=str.casefold)
 
 
 class Detector:
@@ -80,10 +81,7 @@ class PhotoStore:
     def counts(self):
         if not self.out.is_dir():
             return {}
-        return {
-            folder.name: sum(path.suffix.lower() in (".jpg", ".png", ".webp") for path in folder.iterdir())
-            for folder in self.out.iterdir() if folder.is_dir()
-        }
+        return {folder.name: len(get_image_paths(folder)) for folder in self.out.iterdir() if folder.is_dir()}
 
     def save(self, label, tags, data):
         folder = self.out / folder_name(label, self.split)

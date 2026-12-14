@@ -7,7 +7,7 @@ from entify.storage import DATA_DIR
 CERT_DIR = DATA_DIR / "classify" / "collect-cert"
 
 
-def certificate_hosts(cert_file):
+def get_certificate_hosts(cert_file):
     from cryptography import x509
 
     cert = x509.load_pem_x509_certificate(Path(cert_file).read_bytes())
@@ -15,9 +15,9 @@ def certificate_hosts(cert_file):
     return {str(name.value) for name in names}
 
 
-def self_signed_certificate(host):
+def get_self_signed_certificate(host):
     cert_file, key_file = CERT_DIR / "cert.pem", CERT_DIR / "key.pem"
-    if cert_file.is_file() and key_file.is_file() and host in certificate_hosts(cert_file):
+    if cert_file.is_file() and key_file.is_file() and host in get_certificate_hosts(cert_file):
         return cert_file, key_file
     from cryptography import x509
     from cryptography.hazmat.primitives import hashes, serialization

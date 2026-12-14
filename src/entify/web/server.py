@@ -6,7 +6,7 @@ from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 
-from .certificates import self_signed_certificate
+from .certificates import get_self_signed_certificate
 
 STATIC_DIR = Path(__file__).parent / "static"
 
@@ -37,8 +37,8 @@ def page_app(title, page):
 
 async def read_body(request: Request, limit):
     """The request body; raises a 400 HTTPException if it is missing or larger than limit."""
-    length = int(request.headers.get("content-length") or 0)
-    if not 0 < length <= limit:
+    length = request.headers.get("content-length", "")
+    if not length.isdigit() or not 0 < int(length) <= limit:
         raise HTTPException(400, "missing or too large request body")
     return await request.body()
 
@@ -51,7 +51,7 @@ def serve_phone_page(app, name, host, port, cert_file=None, key_file=None):
     """Serves a page for a phone over HTTPS, which phone browsers need for the camera; without a certificate it
     uses a self-signed one for host."""
     if not cert_file:
-        cert_file, key_file = self_signed_certificate(host)
+        cert_file, key_file = get_self_signed_certificate(host)
     print(f"Open https://{host}:{port}/ on the phone (stop with Ctrl+C)")
     print("The phone warns about the self-signed certificate once: open the advanced options and continue.")
     print("If the phone cannot connect, allow the port once in an admin shell:\n"

@@ -5,7 +5,7 @@ from pathlib import Path
 
 from PIL import Image
 
-from entify.images import find_images, open_upright
+from entify.images import get_image_paths, open_upright
 
 from .mask import crop_box
 
@@ -21,7 +21,7 @@ def folder_name(label, split=""):
     return name
 
 
-def read_labels(labels_file, split=""):
+def read_label_csv(labels_file, split=""):
     """The labels of a CSV (first column) in file order; two labels may not share a folder."""
     with open(labels_file, newline="", encoding="utf-8-sig") as file:
         labels = [row[0].strip() for row in csv.reader(file) if row and row[0].strip()]
@@ -82,7 +82,7 @@ def labelled_images(labels, folder, split=""):
     found = LabelledImages(labels, folder)
     for class_index, label in enumerate(labels):
         label_folder = subfolders.pop(folder_name(label, split).casefold(), None)
-        paths = find_images(label_folder) if label_folder else []
+        paths = get_image_paths(label_folder) if label_folder else []
         if not paths:
             found.empty.append(label)
         found.paths += paths

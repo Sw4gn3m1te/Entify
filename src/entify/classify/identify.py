@@ -16,7 +16,7 @@ class IdentifyError(ValueError):
     pass
 
 
-def latest_model(models_dir=MODELS_DIR):
+def get_latest_model(models_dir=MODELS_DIR):
     folders = [path for path in Path(models_dir).glob(f"{MODEL_PREFIX}*")
                if model_number(path) is not None and (path / CLASSES_FILE).is_file()]
     if not folders:

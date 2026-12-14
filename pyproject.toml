@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "entify"
-version = "0.7.1"
+version = "0.8.0"
 description = "Count and mark objects in images with pretrained models"
 readme = "README.md"
 license = "MIT"
@@ -18,7 +18,7 @@ dependencies = [
     "scipy",
     "pandas",
     "matplotlib",
-    "pillow",
+    "pillow>=9.4",
     "tqdm",
     # Web server for the pages of check (review detections), collect and test (phone camera pages)
     "fastapi",

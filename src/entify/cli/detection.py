@@ -1,11 +1,10 @@
 import argparse
 from pathlib import Path
 
-from entify.images import save_image
 from entify.models import DEFAULT_MODEL, ModelError, load_model
 from entify.detect.pipeline import object_finder, predict_dataset, process_images
 
-from .common import exits_on, fraction, image_paths
+from .common import exits_on, fraction, non_negative, non_negative_int, port, positive, require_image_paths
 
 DEFAULT_CSV = Path("outputs/results.csv")
 DEFAULT_OUT = Path("outputs")
@@ -55,7 +54,7 @@ def save_csv(counts, path):
 def count(args):
     from entify.detect.counting import totals
 
-    paths = image_paths(args)
+    paths = require_image_paths(args)
     model = open_model(args, args.confidence)
     counts = process_images(finder(args, model), paths, model.categories,
                             lambda path, image, detections: f"{len(detections.labels)} objects")
@@ -65,9 +64,9 @@ def count(args):
 
 
 def mark(args):
-    from entify.detect.marking import render
+    from entify.detect.marking import render, save_figure
 
-    paths = image_paths(args)
+    paths = require_image_paths(args)
     model = open_model(args, args.confidence)
     all_sorts = ALL_SORTS in args.sort
     sorts = list(model.selectable_categories) if all_sorts else list(dict.fromkeys(args.sort))
@@ -80,7 +79,7 @@ def mark(args):
         if all_sorts:
             groups = [(sort, selected) for sort, selected in groups if len(selected.labels)]
         target = args.out / f"{path.stem}_{suffix}.jpg"
-        save_image(render(image, groups, args.print_confidence, args.dim), target)
+        save_figure(render(image, groups, args.print_confidence, args.dim), target)
         found = ", ".join(f"{len(selected.labels)} {sort}" for sort, selected in groups) or "nothing found"
         return f"{found} -> {target}"
 
@@ -114,7 +113,7 @@ def compare(args):
 def check(args):
     from entify.check.app import run_check
 
-    paths = image_paths(args)
+    paths = require_image_paths(args)
     model = open_model(args, args.confidence)
     scope = None if not args.sort or ALL_SORTS in args.sort else list(dict.fromkeys(args.sort))
     if scope:
@@ -159,7 +158,7 @@ def add_model_options(parser, model=True):
         help="maximum overlap (IoU) between two detections before the weaker one is removed, 1 keeps all (default: 0.5)",
     )
     parser.add_argument(
-        "--min-area", type=int, metavar="PIXELS",
+        "--min-area", type=non_negative_int, metavar="PIXELS",
         help="segmentation models: smallest region in pixels that counts as an object (default: 0.05%% of the image area)",
     )
     parser.add_argument(
@@ -167,7 +166,7 @@ def add_model_options(parser, model=True):
         help="detect in overlapping 640 px tiles to find small objects in large images",
     )
     parser.add_argument(
-        "--sharpen", type=float, nargs="?", const=1.0, metavar="AMOUNT",
+        "--sharpen", type=non_negative, nargs="?", const=1.0, metavar="AMOUNT",
         help="sharpen images before detection with an unsharp mask (default amount: 1.0)",
     )
     parser.add_argument("-v", "--verbose", action="store_true", help="show TensorFlow and KerasHub log messages")
@@ -245,7 +244,7 @@ def add_parsers(commands):
         "--out", type=Path, metavar="FOLDER",
         help=f"folder for annotations.json (default: {DEFAULT_CHECK_DIR}/<name of PATH>)",
     )
-    check_parser.add_argument("--port", type=int, default=8123, help="local port of the web app (default: 8123)")
+    check_parser.add_argument("--port", type=port, default=8123, help="local port of the web app (default: 8123)")
     check_parser.add_argument("--no-browser", action="store_true", help="do not open the browser automatically")
     check_parser.set_defaults(handler=check)
 
@@ -255,14 +254,14 @@ def add_parsers(commands):
     )
     tune_parser.add_argument("path", type=Path, help="check folder with annotations.json")
     add_confidence_option(tune_parser, "confidence used for the before/after counting check")
-    tune_parser.add_argument("--epochs", type=int, default=5, help="passes over the training images (default: 5)")
-    tune_parser.add_argument("--lr", type=float, default=1e-5, help="learning rate (default: 1e-5)")
+    tune_parser.add_argument("--epochs", type=positive, default=5, help="passes over the training images (default: 5)")
+    tune_parser.add_argument("--lr", type=non_negative, default=1e-5, help="learning rate (default: 1e-5)")
     tune_parser.add_argument(
-        "--mix-coco", type=int, default=50, metavar="COUNT",
+        "--mix-coco", type=non_negative_int, default=50, metavar="COUNT",
         help="COCO images mixed into training so the model keeps its other categories (default: 50)",
     )
     tune_parser.add_argument(
-        "--check-coco", type=int, default=20, metavar="COUNT",
+        "--check-coco", type=non_negative_int, default=20, metavar="COUNT",
         help="further COCO images for the before/after check (default: 20)",
     )
     tune_parser.add_argument(

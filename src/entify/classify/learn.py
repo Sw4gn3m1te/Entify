@@ -6,11 +6,11 @@ import torch
 
 from .augment import PhotoAugmenter
 from .export import export_model, measure_files
-from .labels import is_cropped, labelled_images, read_labels
+from .labels import is_cropped, labelled_images, read_label_csv
 from .mask import DEFAULT_MASK, Mask, load_mask, mask_to_dict, stored_mask
-from .paths import CHECKPOINT_FILE, FP32_FILE, INT8_FILE, METRICS_FILE, REPORT_FILE, next_model_dir
+from .paths import CHECKPOINT_FILE, FP32_FILE, INT8_FILE, METRICS_FILE, REPORT_FILE, get_next_model_dir
 from .settings import Effects, TrainSettings, settings_from_dict
-from .train import Checkpoint, ClassSampler, image_tensors, pick_device, train, training_state
+from .train import Checkpoint, ClassSampler, image_tensors, pick_device, read_training_state, train
 
 MIN_INT8_AGREEMENT = 0.98
 EFFECT_NAMES = {item.name for item in fields(Effects)}
@@ -24,7 +24,7 @@ def listing(names, limit=10):
 def training_images(labels_file, training_dir, skip_no_data, split):
     """The labelled training images; labels without images stop the run unless skip_no_data leaves them out."""
     try:
-        labels = read_labels(labels_file, split)
+        labels = read_label_csv(labels_file, split)
     except ValueError as error:
         raise ValueError(f"{labels_file}: {error}") from error
     data = labelled_images(labels, training_dir, split)
@@ -77,7 +77,7 @@ class Start:
     @classmethod
     def open(cls, path, options, mask_name):
         path = Path(path)
-        resume = training_state(path)
+        resume = read_training_state(path)
         return cls.continued(path, resume, options, mask_name) if resume else cls.new(path, options, mask_name)
 
     @classmethod
@@ -136,7 +136,7 @@ def learn(labels_file, training_dir, start, options=None, mask_name=None, test_d
     test = (image_tensors(test_data.paths, *size, mask), torch.tensor(test_data.classes)) if test_data else None
 
     if not out_dir:
-        out_dir = start.path.parent if start.resume else next_model_dir()
+        out_dir = start.path.parent if start.resume else get_next_model_dir()
     out_dir = Path(out_dir)
     print(f"Writing to {out_dir} with mask {mask.name}; if the run stops, continue it with "
           f"--in {out_dir / CHECKPOINT_FILE}")
@@ -161,11 +161,11 @@ def learn(labels_file, training_dir, start, options=None, mask_name=None, test_d
     return out_dir, files
 
 
-def share(count, total):
+def share_text(count, total):
     return f"{count}/{total} ({count / total:.1%})" if total else "-"
 
 
-def score(scores, key):
+def score_text(scores, key):
     return f"{scores[key]:.3f}" if scores else ""
 
 
@@ -214,13 +214,14 @@ def report(data, test_data, sources, training, files, parity, mask, out_dir):
     for row in training["history"]:
         loss = f"{row['loss']:.3f}" if "loss" in row else ""
         train_top1 = f"{row['train_top1']:.3f}" if "train_top1" in row else ""
-        lines.append(f"| {row['stage']} | {row['epoch']} | {loss} | {train_top1} | {score(row['test'], 'top1')} | "
-                     f"{score(row['test'], 'top5')} |")
+        lines.append(f"| {row['stage']} | {row['epoch']} | {loss} | {train_top1} | {score_text(row['test'], 'top1')} | "
+                     f"{score_text(row['test'], 'top5')} |")
     if training["test_per_class"]:
         lines += ["", "## Test results per label", "", "| Label | Images | Top-1 | Top-5 |", "|---|---|---|---|"]
         for label, result in zip(data.labels, training["test_per_class"]):
             images = result["images"]
-            lines.append(f"| {label} | {images} | {share(result['top1'], images)} | {share(result['top5'], images)} |"
+            lines.append(f"| {label} | {images} | {share_text(result['top1'], images)} | "
+                         f"{share_text(result['top5'], images)} |"
                          if images else f"| {label} | 0 | - | - |")
     lines += [
         "",

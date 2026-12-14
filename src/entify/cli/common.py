@@ -2,7 +2,7 @@ import argparse
 import contextlib
 from pathlib import Path
 
-from entify.images import find_images
+from entify.images import get_image_paths
 from entify.storage import PROJECT_ROOT
 
 
@@ -25,7 +25,9 @@ def bounded(cast, low=None, high=None):
 
 fraction = bounded(float, 0, 1)
 positive = bounded(int, 1)
+non_negative_int = bounded(int, 0)
 non_negative = bounded(float, 0)
+port = bounded(int, 1, 65535)
 
 
 @contextlib.contextmanager
@@ -46,18 +48,16 @@ def needs_extra(extra, purpose, hint=""):
         raise SystemExit(f'entify: {error}. {purpose} needs extra packages: pip install -e ".[{extra}]"{hint}') from None
 
 
-def image_paths(args):
-    paths = find_images(args.path)
+def require_image_paths(args):
+    paths = get_image_paths(args.path)
     if not paths:
         raise SystemExit(f"entify: no images found in {args.path}")
     return paths
 
 
-def shown(path):
-    try:
-        return Path(path).relative_to(PROJECT_ROOT).as_posix()
-    except ValueError:
-        return path
+def display_path(path):
+    path = Path(path)
+    return path.relative_to(PROJECT_ROOT).as_posix() if path.is_relative_to(PROJECT_ROOT) else str(path)
 
 
 def check_certificate(args):
@@ -70,7 +70,7 @@ def add_serve_options(parser):
         "--host", default="127.0.0.1",
         help="address to serve on, the PC's LAN address to reach it from a phone (default: 127.0.0.1)",
     )
-    parser.add_argument("--port", type=int, default=1616, help="port to serve on (default: 1616)")
+    parser.add_argument("--port", type=port, default=1616, help="port to serve on (default: 1616)")
     parser.add_argument(
         "--cert", type=Path, help="TLS certificate (PEM) to serve with instead of a self-signed one, needs --key",
     )

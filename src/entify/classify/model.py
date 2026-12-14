@@ -144,7 +144,7 @@ class Classifier(nn.Module):
         return [*self.neck.parameters(), self.head]
 
 
-def base_weights(checkpoint):
+def read_base_weights(checkpoint):
     """The weights of a base model file: a training checkpoint with a backbone_neck dict (EfficientNet-Lite0 and
     embedding neck), a state dict of EfficientNet-Lite0 alone (such as timm's tf_efficientnet_lite0, .pt or
     .safetensors), or the model.pt of an entify learn model."""
@@ -173,7 +173,7 @@ def base_weights(checkpoint):
 def load_base(model, checkpoint):
     """Loads a base model's weights; without an embedding neck the neck starts fresh. Returns whether it had one."""
     try:
-        missing, unexpected = model.load_state_dict(base_weights(checkpoint), strict=False)
+        missing, unexpected = model.load_state_dict(read_base_weights(checkpoint), strict=False)
     except RuntimeError as error:
         raise ValueError(f"{checkpoint} is no EfficientNet-Lite0 base model: {error}") from error
     missing = [key for key in missing if key not in ("mean", "std", "head")]

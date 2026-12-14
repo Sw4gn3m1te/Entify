@@ -2,21 +2,25 @@ import io
 import threading
 import time
 import webbrowser
+from typing import Annotated
 
 from fastapi import HTTPException
 from fastapi.responses import FileResponse, Response
 from PIL import Image
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
-from entify.images import load_image, open_upright, orientation, upright_size
+from entify.images import get_exif_orientation, get_upright_size, load_image, open_upright
 from entify.web import page_app, serve
 
 from .snap import BoxSnapper, Cancelled
 from .store import CheckStore
 
 
+Box = Annotated[list[float], Field(min_length=4, max_length=4)]
+
+
 class CheckObject(BaseModel):
-    box: list[float]
+    box: Box
     category: str
     source: str = "manual"
     score: float | None = None
@@ -28,7 +32,7 @@ class CheckUpdate(BaseModel):
 
 
 class SnapRequest(BaseModel):
-    box: list[float]
+    box: Box
 
 
 class Preparer:
@@ -75,7 +79,7 @@ class CheckSession:
         self.paths, self.model, self.find, self.store, self.snapper, self.scope = paths, model, find, store, snapper, scope
         self.model_lock = threading.Lock()
         self.proposals = {}
-        self.sizes = [upright_size(path) for path in paths]
+        self.sizes = [get_upright_size(path) for path in paths]
         self.preparer = Preparer()
         if paths:
             # The detector's first call takes several seconds longer than the others, so it runs on the first image
@@ -88,7 +92,7 @@ class CheckSession:
             raise HTTPException(404, "no such image")
         return self.paths[image_id]
 
-    def checked(self, saved):
+    def is_checked(self, saved):
         # The checkbox of the page: every object checked, or with a scope, every object of the scope's categories.
         if saved is None:
             return False
@@ -100,7 +104,7 @@ class CheckSession:
         width, height = self.sizes[image_id]
         return {
             "id": image_id, "name": path.name, "width": width, "height": height,
-            "saved": saved is not None, "complete": self.checked(saved),
+            "saved": saved is not None, "complete": self.is_checked(saved),
         }
 
     def summary(self):
@@ -140,7 +144,7 @@ class CheckSession:
     def annotations(self, image_id):
         saved = self.store.get(self.path(image_id))
         if saved is not None:
-            result = {"objects": saved["objects"], "complete": self.checked(saved), "saved": True}
+            result = {"objects": saved["objects"], "complete": self.is_checked(saved), "saved": True}
         else:
             result = {"objects": self.detect(image_id), "complete": False, "saved": False}
         self.prepare_around(image_id)
@@ -168,7 +172,7 @@ class CheckSession:
 def image_response(path):
     """The image file as it is if browsers show it upright, else re-encoded upright as JPEG."""
     with Image.open(path) as image:
-        if orientation(image) == 1 and path.suffix.lower() in (".jpg", ".jpeg", ".png", ".webp"):
+        if get_exif_orientation(image) == 1 and path.suffix.lower() in (".jpg", ".jpeg", ".png", ".webp"):
             return FileResponse(path)
     buffer = io.BytesIO()
     open_upright(path).save(buffer, format="JPEG", quality=92)

@@ -9,7 +9,7 @@ from pathlib import Path
 
 from entify.storage import MODELS_DIR
 
-from .labels import builtin_labels, read_labels
+from .labels import get_builtin_labels, read_labels
 
 DEFAULT_MODEL = "dfine_small_coco"
 SETTINGS_FILE = "entify.json"
@@ -47,7 +47,7 @@ def silence_library_logs():
     warnings.filterwarnings("ignore")
 
 
-def local_preset(preset):
+def get_local_preset(preset):
     # Store built-in Kaggle presets as models/<preset>_v<version>/ instead of kagglehub's deeply nested cache.
     # Anything else, such as a local folder or a preset KerasHub does not list, is passed on unchanged.
     try:
@@ -72,16 +72,27 @@ def local_preset(preset):
 def read_settings(source):
     # Settings for a model live in entify.json inside a model folder, or in <name>.entify.json next to a model file.
     path = Path(source)
-    settings = path / SETTINGS_FILE if path.is_dir() else path.with_name(f"{path.stem}.{SETTINGS_FILE}")
-    return json.loads(settings.read_text(encoding="utf-8")) if settings.is_file() else {}
+    settings_file = path / SETTINGS_FILE if path.is_dir() else path.with_name(f"{path.stem}.{SETTINGS_FILE}")
+    if not settings_file.is_file():
+        return {}
+    try:
+        settings = json.loads(settings_file.read_text(encoding="utf-8"))
+    except ValueError as error:
+        raise ModelError(f"{settings_file}: {error}") from error
+    if not isinstance(settings, dict):
+        raise ModelError(f"{settings_file} must contain a JSON object")
+    return settings
 
 
 def resolve_categories(spec, labels_file, settings):
     if labels_file:
         return read_labels(labels_file)
-    if settings.get("labels"):
-        return tuple(settings["labels"])
-    labels = builtin_labels(spec) or builtin_labels(settings.get("base_model", ""))
+    labels = settings.get("labels")
+    if labels:
+        if not isinstance(labels, list) or not all(isinstance(label, str) for label in labels):
+            raise ModelError(f"\"labels\" in the {SETTINGS_FILE} of {spec} must be a list of category names")
+        return tuple(labels)
+    labels = get_builtin_labels(spec) or get_builtin_labels(settings.get("base_model", ""))
     if labels is None:
         raise ModelError(f"category names of model {spec} are unknown, pass them with --labels FILE")
     return labels
@@ -120,17 +131,17 @@ def load_task(spec, source):
     raise ModelError(f"cannot load model {spec}: {errors[-1]}")
 
 
-def build(spec, source, settings, categories, confidence, overlap, min_area):
+def build_model(spec, source, settings, categories, confidence, overlap, min_area):
     import keras_hub
 
     from .keras_segmenter import KerasSegmenter
 
     path = Path(source)
     if not is_plain_model(path):
-        return from_task(spec, load_task(spec, source), categories, confidence, overlap, min_area)
+        return model_from_task(spec, load_task(spec, source), categories, confidence, overlap, min_area)
     network, predict, input_shape = load_plain(path, settings)
     if isinstance(network, (keras_hub.models.ObjectDetector, keras_hub.models.ImageSegmenter)):
-        return from_task(spec, network, categories, confidence, overlap, min_area)
+        return model_from_task(spec, network, categories, confidence, overlap, min_area)
     # Any other plain model is a segmentation network described by the settings file.
     if settings.get("kind", "masks") != "masks":
         raise ModelError("plain Keras models must be segmentation models; save detectors as KerasHub presets")
@@ -145,7 +156,7 @@ def build(spec, source, settings, categories, confidence, overlap, min_area):
     )
 
 
-def from_task(spec, task, categories, confidence, overlap, min_area):
+def model_from_task(spec, task, categories, confidence, overlap, min_area):
     import keras_hub
 
     from .keras_detector import KerasDetector
@@ -185,7 +196,7 @@ def load_model(spec=DEFAULT_MODEL, labels=None, confidence=0.5, overlap=0.5, min
             raise ModelError(f"unknown model {spec}: not a KerasHub preset, model folder, .keras file or SavedModel")
         # Check the category names before downloading, so an unusable preset fails fast.
         categories = resolve_categories(spec, labels, settings)
-        source = local_preset(spec) if spec in BUILTIN_PRESETS else spec
-        model = build(spec, source, settings, categories, confidence, overlap, min_area)
+        source = get_local_preset(spec) if spec in BUILTIN_PRESETS else spec
+        model = build_model(spec, source, settings, categories, confidence, overlap, min_area)
     check_category_count(model)
     return model

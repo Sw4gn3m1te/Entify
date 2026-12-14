@@ -15,7 +15,7 @@ from entify.images import load_image
 from entify.models.base import resize
 from entify.models.labels import COCO_CLASSES
 from entify.models.loading import SETTINGS_FILE
-from entify.storage import DATA_DIR, MODELS_DIR, next_numbered_dir
+from entify.storage import DATA_DIR, MODELS_DIR, get_next_numbered_dir
 
 from .pipeline import progress
 
@@ -46,7 +46,7 @@ class Sample:
         self.objects = objects
         self.checked = None if checked is None else frozenset(checked)
 
-    def counts(self, category):
+    def is_checked(self, category):
         return self.checked is None or category in self.checked
 
 
@@ -94,7 +94,7 @@ def coco_mix(model, checked, settings):
     if tuple(model.categories) != COCO_CLASSES:
         print("COCO images are not mixed in: the model does not use the COCO categories")
         return [], []
-    if not (settings.coco / "annotations.json").exists():
+    if not (settings.coco / "annotations.json").is_file():
         print(f"COCO images are not mixed in: {settings.coco} not found (python scripts/fetch_coco_subset.py)")
         return [], []
     wanted = settings.mix_coco + settings.check_coco
@@ -113,6 +113,10 @@ def split(samples, val_share, seed):
     random.Random(seed).shuffle(samples)
     count = round(len(samples) * val_share) if len(samples) > 1 else 0
     return samples[count:], samples[:count]
+
+
+def has_known_objects(sample, model):
+    return any(name in model.label_of for name, *_ in sample.objects)
 
 
 def training_example(sample, model):
@@ -152,9 +156,9 @@ def dataset(samples, model, seed):
     return tf.data.Dataset.from_generator(generate, output_signature=signature)
 
 
-def next_model_dir(name):
+def get_next_tuned_dir(name):
     base = re.sub(r"(_v\d+|_ft\d+)+$", "", Path(name).name)
-    return next_numbered_dir(MODELS_DIR, f"{base}_ft")
+    return get_next_numbered_dir(MODELS_DIR, f"{base}_ft")
 
 
 def progress_bar(steps):
@@ -179,6 +183,7 @@ def tune(model, train, epochs, learning_rate, freeze_backbone, seed):
     """Fine-tune a KerasDetector in place on the training samples."""
     import keras
 
+    steps = sum(has_known_objects(sample, model) for sample in train)
     task = model.task
     keras.utils.set_random_seed(seed)
     task.backbone.backbone.trainable = not freeze_backbone
@@ -192,7 +197,6 @@ def tune(model, train, epochs, learning_rate, freeze_backbone, seed):
         # D-FINE overrides compute_loss(), which Keras calls during fit(); compile() only needs the optimizer.
         task.compile(optimizer=keras.optimizers.Adam(learning_rate, clipnorm=0.1))
         data = dataset(train, model, seed)
-        steps = sum(1 for sample in train if any(item[0] in model.label_of for item in sample.objects))
         history = task.fit(data.repeat(epochs), epochs=epochs, steps_per_epoch=steps, verbose=0,
                            callbacks=[progress_bar(steps)])
     finally:
@@ -213,7 +217,7 @@ def save_tuned(model, out_dir, settings):
 
 def ground_truth_pairs(samples):
     # Only checked categories: pseudo-labels are the model's own detections and would make it look better than it is.
-    return [(sample.path.name, name) for sample in samples for name, *_ in sample.objects if sample.counts(name)]
+    return [(sample.path.name, name) for sample in samples for name, *_ in sample.objects if sample.is_checked(name)]
 
 
 def count_accuracy(model, find, samples, confidence):
@@ -245,6 +249,8 @@ def fine_tune(model, check_dir, checked, settings, open_model, finder, out_dir=N
     checked_train, checked_held_out = split(checked, settings.val_split, settings.seed)
     coco_train, coco_check = coco_mix(model, checked, settings)
     train = checked_train + coco_train
+    if not any(has_known_objects(sample, model) for sample in train):
+        raise ValueError("no training image has an object of the model's categories")
     print(f"Training on {len(checked_train)} checked ({describe_checked(checked_train)}) and "
           f"{len(coco_train)} COCO images, testing on {len(checked_held_out)} held-out checked and "
           f"{len(coco_check)} COCO images")
@@ -266,7 +272,7 @@ def fine_tune(model, check_dir, checked, settings, open_model, finder, out_dir=N
     losses = tune(model, train, settings.epochs, settings.learning_rate, settings.freeze_backbone, settings.seed)
     minutes = (time.perf_counter() - started) / 60
 
-    out_dir = Path(out_dir or next_model_dir(model.name))
+    out_dir = Path(out_dir or get_next_tuned_dir(model.name))
     save_tuned(model, out_dir, {
         "base_model": model.name,
         "training": {

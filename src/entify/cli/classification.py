@@ -2,12 +2,12 @@ import argparse
 from pathlib import Path
 
 from entify.classify.collect import DEFAULT_OUT as DEFAULT_PHOTOS_OUT
-from entify.classify.mask import DEFAULT_MASK, builtin_masks, parse_size
+from entify.classify.mask import DEFAULT_MASK, get_builtin_masks, parse_size
 from entify.classify.paths import MODEL_PREFIX, REPORT_FILE
 from entify.classify.settings import TrainSettings
 
-from .common import add_serve_options, bounded, check_certificate, exits_on, fraction, image_paths, \
-    needs_extra, non_negative, positive, shown
+from .common import add_serve_options, bounded, check_certificate, display_path, exits_on, fraction, needs_extra, \
+    non_negative, non_negative_int, positive, require_image_paths
 
 ROCM_HINT = " (for AMD GPUs on Windows see scripts/install_rocm_torch.ps1)"
 
@@ -17,10 +17,11 @@ SETTING_OPTIONS = {
     "batch": (positive, None, "batch size (default: {default})"),
     "views": (positive, None, "how often each training image is used per epoch on average, each time with other "
                               "effects; sets the steps per epoch (default: {default})"),
-    "head_epochs": (int, None, "epochs that train only the embedding neck and class head (default: {default})"),
-    "tune_epochs": (int, None, "epochs that also train the upper backbone (default: {default})"),
-    "head_lr": (float, None, "learning rate of the head (default: {default})"),
-    "backbone_lr": (float, None, "learning rate while fine-tuning the backbone (default: {default})"),
+    "head_epochs": (non_negative_int, None, "epochs that train only the embedding neck and class head "
+                                            "(default: {default})"),
+    "tune_epochs": (non_negative_int, None, "epochs that also train the upper backbone (default: {default})"),
+    "head_lr": (non_negative, None, "learning rate of the head (default: {default})"),
+    "backbone_lr": (non_negative, None, "learning rate while fine-tuning the backbone (default: {default})"),
     "seed": (int, None, "training seed (default: {default})"),
     "device": (str, None, "torch device, e.g. cuda or cpu (default: the GPU if available)"),
 }
@@ -64,12 +65,12 @@ def learn(args):
 
 def identify(args):
     with needs_extra("classify", "Identifying images"):
-        from entify.classify.identify import Identifier, latest_model
+        from entify.classify.identify import Identifier, get_latest_model
 
     with exits_on(ValueError):
-        identifier = Identifier(args.model or latest_model(), int8=not args.fp32)
+        identifier = Identifier(args.model or get_latest_model(), int8=not args.fp32)
     print(f"Model {identifier.model_dir}, mask {identifier.mask.name}")
-    for path in image_paths(args):
+    for path in require_image_paths(args):
         print(f"\n{path.name}:")
         for rank, (probability, class_index) in enumerate(identifier.identify_file(path, args.top), 1):
             print(f"  {rank}. {probability:6.1%}  {identifier.labels[class_index]}")
@@ -102,7 +103,7 @@ def input_size(text):
 
 def mask_help(command):
     return (f"kind of object: the guide over the camera and the crop the model gets, {command}; one of "
-            f"{', '.join(builtin_masks())} or the path of a mask file (default: {DEFAULT_MASK})")
+            f"{', '.join(get_builtin_masks())} or the path of a mask file (default: {DEFAULT_MASK})")
 
 
 def add_options(parser, table, defaults):
@@ -180,7 +181,7 @@ def add_parsers(commands):
     add_serve_options(collect_parser)
     collect_parser.add_argument(
         "--out", type=Path, default=DEFAULT_PHOTOS_OUT, metavar="FOLDER",
-        help=f"folder for the photos (default: {shown(DEFAULT_PHOTOS_OUT)})",
+        help=f"folder for the photos (default: {display_path(DEFAULT_PHOTOS_OUT)})",
     )
     collect_parser.add_argument(
         "--labels", type=Path, metavar="CSV",

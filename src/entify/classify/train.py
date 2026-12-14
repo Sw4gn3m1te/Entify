@@ -19,10 +19,13 @@ TOP = 5
 STAGES = ("head", "tune")
 
 
-def training_state(path):
+def read_training_state(path):
     """The training state saved by Checkpoint in a file, or None if the file holds something else, such as a base
     model."""
-    state = torch.load(Path(path), map_location="cpu", weights_only=True)
+    path = Path(path)
+    if path.suffix.lower() == ".safetensors":
+        return None
+    state = torch.load(path, map_location="cpu", weights_only=True)
     return state if isinstance(state, dict) and "identity" in state and "model" in state else None
 
 
@@ -213,7 +216,8 @@ def run_stage(model, augmenter, sampler, settings, stage, epochs, steps, test, g
 
 def train(augmenter, sampler, test, settings, base, device, checkpoint, resume=None):
     """Trains a classifier for the sampler's classes from the base model; test is (images, labels) or None.
-    Saves the state after every epoch to checkpoint; resume is the training_state of a run to continue."""
+    Saves the state after every epoch to checkpoint; resume is the state of a run to continue, from
+    read_training_state."""
     torch.manual_seed(settings.seed)
     steps = max(1, math.ceil(len(augmenter.images) * settings.views / settings.batch))
     print(f"Training on {device} ({torch.cuda.get_device_name(device) if device.type == 'cuda' else 'CPU'}), "

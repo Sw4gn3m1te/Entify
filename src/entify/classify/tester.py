@@ -5,7 +5,7 @@ from entify.web import page_app, serve_phone_page
 
 from .frames import frame_from
 from .identify import Identifier
-from .labels import read_labels
+from .labels import read_label_csv
 from .mask import page_mask
 from .recognize import Recognizer
 
@@ -32,7 +32,7 @@ def run_test(model_dirs, labels_file=None, fp32=False, host="127.0.0.1", port=16
     for an unusable model and OSError or ValueError for an unreadable labels file."""
     identifiers = [Identifier(model_dir, int8=not fp32) for model_dir in model_dirs]
     first = identifiers[0]
-    suggestions = read_labels(labels_file) if labels_file else sorted(
+    suggestions = read_label_csv(labels_file) if labels_file else sorted(
         {label for identifier in identifiers for label in identifier.labels})
     for identifier in identifiers:
         print(f"Model {identifier.model_dir} ({'fp32' if fp32 else 'int8'}), {len(identifier.labels)} labels, "

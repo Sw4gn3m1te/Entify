@@ -1,4 +1,4 @@
-from entify.storage import DATA_DIR, MODELS_DIR, folder_number, next_numbered_dir
+from entify.storage import DATA_DIR, MODELS_DIR, folder_number, get_next_numbered_dir
 
 CLASSIFY_DIR = DATA_DIR / "classify"
 MODEL_PREFIX = "classifier_"
@@ -17,6 +17,6 @@ def model_number(path):
     return folder_number(path, MODEL_PREFIX)
 
 
-def next_model_dir(models_dir=MODELS_DIR):
-    return next_numbered_dir(models_dir, MODEL_PREFIX)
+def get_next_model_dir(models_dir=MODELS_DIR):
+    return get_next_numbered_dir(models_dir, MODEL_PREFIX)
 

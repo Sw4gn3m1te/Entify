@@ -15,7 +15,7 @@ from pathlib import Path
 import numpy as np
 
 from entify import __version__
-from entify.cli.common import fraction
+from entify.cli.common import fraction, non_negative_int, positive
 from entify.cli.detection import DEFAULT_THRESHOLDS, add_model_options
 from entify.detect.geometry import iou
 from entify.detect.pipeline import object_finder, progress
@@ -270,8 +270,8 @@ def main():
                         help=f"model to compare, repeat for several (default: {DEFAULT_MODEL} and every fine-tuned "
                              f"model in models/)")
     parser.add_argument("--category", default="person", help="COCO category to compare (default: person)")
-    parser.add_argument("--images", type=int, default=200, help="number of images (default: 200)")
-    parser.add_argument("--without", type=int, default=50,
+    parser.add_argument("--images", type=positive, default=200, help="number of images (default: 200)")
+    parser.add_argument("--without", type=non_negative_int, default=50,
                         help="of those, images without the category, for false detections (default: 50)")
     parser.add_argument("--seed", type=int, default=0, help="seed for choosing the images (default: 0)")
     parser.add_argument("--thresholds", type=fraction, nargs="+", default=DEFAULT_THRESHOLDS, metavar="VALUE")
