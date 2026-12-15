@@ -9,9 +9,10 @@ import torch
 import torch.nn.functional as F
 from tqdm import tqdm
 
-from .labels import fit_to_input, load_crop
+from entify.classification.labels import fit_to_input, load_crop
+from entify.classification.paths import CHECKPOINT_FILE
+
 from .model import Classifier, load_base
-from .paths import CHECKPOINT_FILE
 
 EVAL_BATCH = 64
 WARMUP_SHARE = 0.05
@@ -112,7 +113,7 @@ def set_prototypes(model, augmenter, image_classes, device):
     sums = torch.zeros_like(model.head)
     for index_batch, label_batch in zip(batches(indices, EVAL_BATCH), batches(labels, EVAL_BATCH)):
         with torch.no_grad(), autocast(device):
-            sums.index_add_(0, label_batch, model.embed(augmenter.clean(index_batch)).float())
+            sums.index_add_(0, label_batch, model.embed(augmenter.get_float_base_images(index_batch)).float())
     model.set_prototypes(sums)
 
 
@@ -193,7 +194,7 @@ def run_stage(model, augmenter, sampler, settings, stage, epochs, steps, test, g
         bar = tqdm(range(steps), desc=f"{stage} {epoch}/{epochs}", unit="step", leave=False, disable=None)
         for _ in bar:
             indices, labels = sampler.sample(settings.batch, generator)
-            images = augmenter.render(indices, generator)
+            images = augmenter.get_augmented_images(indices, generator)
             with autocast(device):
                 logits = model(images)
                 loss = F.cross_entropy(logits.float(), labels, label_smoothing=settings.label_smoothing)
@@ -219,9 +220,9 @@ def train(augmenter, sampler, test, settings, base, device, checkpoint, resume=N
     Saves the state after every epoch to checkpoint; resume is the state of a run to continue, from
     read_training_state."""
     torch.manual_seed(settings.seed)
-    steps = max(1, math.ceil(len(augmenter.images) * settings.views / settings.batch))
+    steps = max(1, math.ceil(len(augmenter.base_images) * settings.views / settings.batch))
     print(f"Training on {device} ({torch.cuda.get_device_name(device) if device.type == 'cuda' else 'CPU'}), "
-          f"{sampler.classes} classes, {len(augmenter.images)} images, input {settings.height}x{settings.width}, "
+          f"{sampler.classes} classes, {len(augmenter.base_images)} images, input {settings.height}x{settings.width}, "
           f"{steps} steps per epoch")
     model = Classifier(sampler.classes)
     generator = torch.Generator(device=device)

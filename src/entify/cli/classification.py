@@ -1,10 +1,10 @@
 import argparse
 from pathlib import Path
 
-from entify.classify.collect import DEFAULT_OUT as DEFAULT_PHOTOS_OUT
-from entify.classify.mask import DEFAULT_MASK, get_builtin_masks, parse_size
-from entify.classify.paths import MODEL_PREFIX, REPORT_FILE
-from entify.classify.settings import TrainSettings
+from entify.classification.collection.collect import DEFAULT_OUT as DEFAULT_PHOTOS_OUT
+from entify.classification.mask import DEFAULT_MASK, get_builtin_masks, parse_size
+from entify.classification.paths import MODEL_PREFIX, REPORT_FILE
+from entify.classification.training.settings import TrainSettings
 
 from .common import add_serve_options, bounded, check_certificate, display_path, exits_on, fraction, needs_extra, \
     non_negative, non_negative_int, positive, require_image_paths
@@ -40,14 +40,14 @@ EFFECT_OPTIONS = {
                                      "(default: {default})"),
     "noise": (non_negative, "LEVEL", "strongest noise, its standard deviation for pixel values from 0 to 1 "
                                      "(default: {default})"),
-    "jpeg_compress": (bounded(int, 0, 100), "QUALITY", "lowest JPEG quality (1 to 100) for compression artefacts, "
+    "jpeg_compress": (bounded(int, 0, 100), "QUALITY", "lowest JPEG quality (1 to 100) for compression artifacts, "
                                                         "drawn up to 100 (default: {default})"),
 }
 
 
 def learn(args):
     with needs_extra("classify", "Learning", ROCM_HINT):
-        from entify.classify.learn import learn as learn_model
+        from entify.classification.training.learn import learn as learn_model
     if not args.start.is_file():
         raise SystemExit(f"entify: {args.start} not found")
     # Only the options given: a continued run keeps the settings it was started with.
@@ -65,7 +65,7 @@ def learn(args):
 
 def identify(args):
     with needs_extra("classify", "Identifying images"):
-        from entify.classify.identify import Identifier, get_latest_model
+        from entify.classification.inference.identify import Identifier, get_latest_model
 
     with exits_on(ValueError):
         identifier = Identifier(args.model or get_latest_model(), int8=not args.fp32)
@@ -77,7 +77,7 @@ def identify(args):
 
 
 def collect(args):
-    from entify.classify.collect import run_collect
+    from entify.classification.collection.collect import run_collect
 
     check_certificate(args)
     with needs_extra("classify", "Detecting with a model" if args.model else "Serving the photo page"), \
@@ -89,7 +89,7 @@ def collect(args):
 def test(args):
     check_certificate(args)
     with needs_extra("classify", "Testing"):
-        from entify.classify.tester import run_test
+        from entify.classification.inference.tester import run_test
     with exits_on(OSError, ValueError):
         run_test(args.model, args.labels, args.fp32, args.host, args.port, args.cert, args.key)
 

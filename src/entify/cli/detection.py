@@ -1,8 +1,8 @@
 import argparse
 from pathlib import Path
 
-from entify.models import DEFAULT_MODEL, ModelError, load_model
-from entify.detect.pipeline import object_finder, predict_dataset, process_images
+from entify.detection.inference.pipeline import object_finder, predict_dataset, process_images
+from entify.detection.models import DEFAULT_MODEL, ModelError, load_model
 
 from .common import exits_on, fraction, non_negative, non_negative_int, port, positive, require_image_paths
 
@@ -52,7 +52,7 @@ def save_csv(counts, path):
 
 
 def count(args):
-    from entify.detect.counting import totals
+    from entify.detection.inference.counting import totals
 
     paths = require_image_paths(args)
     model = open_model(args, args.confidence)
@@ -64,7 +64,7 @@ def count(args):
 
 
 def mark(args):
-    from entify.detect.marking import render, save_figure
+    from entify.detection.inference.marking import render, save_figure
 
     paths = require_image_paths(args)
     model = open_model(args, args.confidence)
@@ -88,7 +88,7 @@ def mark(args):
 
 
 def compare(args):
-    from entify.detect import comparison
+    from entify.detection.inference import comparison
 
     truth, files = comparison.load_ground_truth(args.path / "annotations.json")
     thresholds = sorted(set(args.thresholds))
@@ -111,7 +111,7 @@ def compare(args):
 
 
 def check(args):
-    from entify.check.app import run_check
+    from entify.detection.annotation.app import run_check
 
     paths = require_image_paths(args)
     model = open_model(args, args.confidence)
@@ -123,7 +123,7 @@ def check(args):
 
 
 def tune(args):
-    from entify.detect.tune import TuneSettings, checked_samples, fine_tune
+    from entify.detection.training.tune import TuneSettings, checked_samples, fine_tune
 
     checked = checked_samples(args.path)
     if not checked:

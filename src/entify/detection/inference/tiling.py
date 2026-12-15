@@ -1,9 +1,8 @@
 import numpy as np
 from tqdm import tqdm
 
-from entify.models import Detections
-
-from .geometry import areas, intersection_areas, iou
+from entify.detection.geometry import areas, intersection_areas, iou
+from entify.detection.models import Detections
 
 TILE_SIZE = 640
 TILE_OVERLAP = 0.2

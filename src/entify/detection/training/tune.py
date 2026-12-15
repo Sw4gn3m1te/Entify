@@ -9,15 +9,14 @@ from pathlib import Path
 import numpy as np
 from tqdm import tqdm
 
-from entify.check.store import ANNOTATIONS_FILE
+from entify.detection.annotation.store import ANNOTATIONS_FILE
+from entify.detection.inference.pipeline import progress
+from entify.detection.models.base import resize
+from entify.detection.models.labels import COCO_CLASSES
+from entify.detection.models.loading import SETTINGS_FILE
 from entify.formats.coco import read_coco
 from entify.images import load_image
-from entify.models.base import resize
-from entify.models.labels import COCO_CLASSES
-from entify.models.loading import SETTINGS_FILE
 from entify.storage import DATA_DIR, MODELS_DIR, get_next_numbered_dir
-
-from .pipeline import progress
 
 REPORT_FILE = "tune_report.md"
 
@@ -221,7 +220,7 @@ def ground_truth_pairs(samples):
 
 
 def count_accuracy(model, find, samples, confidence):
-    from . import comparison
+    from entify.detection.inference import comparison
 
     predictions = {}
     for sample in progress(samples):

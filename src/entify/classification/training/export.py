@@ -11,9 +11,9 @@ from onnxruntime.quantization import CalibrationDataReader, QuantFormat, QuantTy
 from onnxruntime.quantization.shape_inference import quant_pre_process
 
 from entify import __version__
+from entify.classification.mask import mask_to_dict
+from entify.classification.paths import CLASSES_FILE, FP32_FILE, INT8_FILE, WEIGHTS_FILE
 
-from .mask import mask_to_dict
-from .paths import CLASSES_FILE, FP32_FILE, INT8_FILE, WEIGHTS_FILE
 from .train import EVAL_BATCH, batches
 
 OPSET = 17
@@ -40,7 +40,7 @@ class AugmentedCalibration(CalibrationDataReader):
         generator = torch.Generator(device=augmenter.device)
         generator.manual_seed(CALIBRATION_SEED)
         indices, _ = sampler.sample(CALIBRATION_IMAGES, generator)
-        images = torch.cat([augmenter.render(batch, generator) for batch in batches(indices, EVAL_BATCH)])
+        images = torch.cat([augmenter.get_augmented_images(batch, generator) for batch in batches(indices, EVAL_BATCH)])
         self.array = images.cpu().numpy()
         self.images = iter(self.array[:, None])
 

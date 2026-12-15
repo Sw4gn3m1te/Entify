@@ -4,11 +4,13 @@ from pathlib import Path
 
 import torch
 
-from .augment import PhotoAugmenter
+from entify.classification.labels import is_cropped, labelled_images, read_label_csv
+from entify.classification.mask import DEFAULT_MASK, Mask, load_mask, mask_to_dict, stored_mask
+from entify.classification.paths import CHECKPOINT_FILE, FP32_FILE, INT8_FILE, METRICS_FILE, REPORT_FILE, \
+    get_next_model_dir
+
+from .augment import ImageAugmenter
 from .export import export_model, measure_files
-from .labels import is_cropped, labelled_images, read_label_csv
-from .mask import DEFAULT_MASK, Mask, load_mask, mask_to_dict, stored_mask
-from .paths import CHECKPOINT_FILE, FP32_FILE, INT8_FILE, METRICS_FILE, REPORT_FILE, get_next_model_dir
 from .settings import Effects, TrainSettings, settings_from_dict
 from .train import Checkpoint, ClassSampler, image_tensors, pick_device, read_training_state, train
 
@@ -131,7 +133,7 @@ def learn(labels_file, training_dir, start, options=None, mask_name=None, test_d
             raise ValueError(f"no images for any label in {test_dir}")
     device = pick_device(settings.device)
     size = settings.height, settings.width
-    augmenter = PhotoAugmenter(image_tensors(data.paths, *size, mask), settings.effects, device)
+    augmenter = ImageAugmenter(image_tensors(data.paths, *size, mask), settings.effects, device)
     sampler = ClassSampler(data.classes, len(data.labels), device)
     test = (image_tensors(test_data.paths, *size, mask), torch.tensor(test_data.classes)) if test_data else None
 

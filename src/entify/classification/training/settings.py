@@ -1,7 +1,7 @@
 from dataclasses import dataclass, field
 
 
-@dataclass
+@dataclass(frozen=True)
 class Effects:
     """Strength of each random effect applied to the training images; 0 turns an effect off."""
     flip: bool = False
@@ -17,7 +17,7 @@ class Effects:
     jpeg_compress: int = 50
 
 
-@dataclass
+@dataclass(frozen=True)
 class TrainSettings:
     height: int = 448
     width: int = 320

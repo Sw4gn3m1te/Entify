@@ -1,7 +1,7 @@
 import json
 from pathlib import Path
 
-from entify.models.labels import COCO_CLASSES
+from entify.detection.models.labels import COCO_CLASSES
 
 OFFICIAL_IDS = dict(zip(COCO_CLASSES, (
     *range(1, 12), *range(13, 26), 27, 28, *range(31, 45), *range(46, 66), 67, 70, *range(72, 83), *range(84, 91),

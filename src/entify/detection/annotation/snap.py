@@ -5,8 +5,8 @@ from collections import OrderedDict
 import numpy as np
 from PIL import Image
 
-from entify.models.base import letterbox
-from entify.models.loading import silenced_stderr
+from entify.detection.models.base import letterbox
+from entify.detection.models.loading import silenced_stderr
 
 SAM_PRESET = "sam_base_sa1b"
 SAM_SIZE = 1024
@@ -75,7 +75,7 @@ class BoxSnapper:
                 with contextlib.nullcontext() if self.verbose else silenced_stderr():
                     import keras_hub
 
-                    from entify.models.loading import get_local_preset
+                    from entify.detection.models.loading import get_local_preset
 
                     preset = get_local_preset(SAM_PRESET)
                     self.backbone = keras_hub.models.SAMImageSegmenter.from_preset(preset).backbone

@@ -7,14 +7,13 @@ from pathlib import Path
 from fastapi import HTTPException, Request
 from fastapi.concurrency import run_in_threadpool
 
+from entify.classification.frames import frame_from
+from entify.classification.inference.recognize import Recognizer
+from entify.classification.labels import folder_name, read_label_csv
+from entify.classification.mask import DEFAULT_MASK, load_mask, page_mask
+from entify.classification.paths import CLASSIFY_DIR
 from entify.images import get_image_paths
 from entify.web import page_app, read_body, serve_phone_page
-
-from .frames import frame_from
-from .labels import folder_name, read_label_csv
-from .mask import DEFAULT_MASK, load_mask, page_mask
-from .paths import CLASSIFY_DIR
-from .recognize import Recognizer
 
 DEFAULT_OUT = CLASSIFY_DIR / "photos"
 MAX_PHOTO_BYTES = 40 * 1024 * 1024
@@ -149,7 +148,7 @@ def load_detector(labels, mask, model_dir, confidence):
         return None
     if not labels:
         raise ValueError("detecting needs the labels to detect, give them with --labels")
-    from .identify import Identifier
+    from entify.classification.inference.identify import Identifier
 
     identifier = Identifier(model_dir)
     listed = {label.casefold() for label in labels}

@@ -8,9 +8,9 @@ from pathlib import Path
 from entify import __version__
 from entify.cli.common import fraction
 from entify.cli.detection import DEFAULT_THRESHOLDS, add_model_options
-from entify.detect import comparison
-from entify.detect.pipeline import object_finder, predict_dataset
-from entify.models import DEFAULT_MODEL, load_model
+from entify.detection.inference import comparison
+from entify.detection.inference.pipeline import object_finder, predict_dataset
+from entify.detection.models import DEFAULT_MODEL, load_model
 
 BENCHMARK_DIR = Path(__file__).resolve().parent
 DATA_DIR = BENCHMARK_DIR / "data"
