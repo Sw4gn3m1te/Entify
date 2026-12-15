@@ -4,7 +4,7 @@ from pathlib import Path
 
 from entify.storage import DATA_DIR
 
-CERT_DIR = DATA_DIR / "classify" / "collect-cert"
+CERT_DIR = DATA_DIR.joinpath("classify", "collect-cert")
 
 
 def get_certificate_hosts(cert_file):
@@ -16,7 +16,7 @@ def get_certificate_hosts(cert_file):
 
 
 def get_self_signed_certificate(host):
-    cert_file, key_file = CERT_DIR / "cert.pem", CERT_DIR / "key.pem"
+    cert_file, key_file = CERT_DIR.joinpath("cert.pem"), CERT_DIR.joinpath("key.pem")
     if cert_file.is_file() and key_file.is_file() and host in get_certificate_hosts(cert_file):
         return cert_file, key_file
     from cryptography import x509

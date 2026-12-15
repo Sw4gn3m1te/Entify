@@ -10,7 +10,6 @@ import torch.nn.functional as F
 from tqdm import tqdm
 
 from entify.classification.labels import fit_to_input, load_crop
-from entify.classification.paths import CHECKPOINT_FILE
 
 from .model import Classifier, load_base
 
@@ -33,8 +32,8 @@ def read_training_state(path):
 class Checkpoint:
     """Saves the training state after every finished epoch, tagged with what the run was started from."""
 
-    def __init__(self, folder, identity):
-        self.path = Path(folder) / CHECKPOINT_FILE
+    def __init__(self, folder, identity, file_name="checkpoint.pt"):
+        self.path = Path(folder).joinpath(file_name)
         self.identity = identity
 
     def save(self, state):

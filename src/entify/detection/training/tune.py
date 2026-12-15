@@ -28,7 +28,7 @@ class TuneSettings:
     freeze_backbone: bool = True
     mix_coco: int = 50
     check_coco: int = 20
-    coco: Path = DATA_DIR / "coco_subset"
+    coco: Path = DATA_DIR.joinpath("coco_subset")
     val_split: float = 0.2
     seed: int = 0
     confidence: float = 0.5
@@ -56,7 +56,7 @@ def checked_samples(check_dir):
     categories, the objects of the other categories are therefore the model's own detections as the check saved
     them: pseudo-labels that keep the model as it was for those categories, while the checked ones are corrected.
     """
-    coco, objects = read_coco(Path(check_dir) / ANNOTATIONS_FILE)
+    coco, objects = read_coco(Path(check_dir).joinpath(ANNOTATIONS_FILE))
     return [
         Sample(image["file_name"], objects[image["id"]],
                None if image.get("entify_complete") else image.get("entify_checked"))
@@ -80,10 +80,10 @@ def coco_samples(dataset, count, seed, exclude=()):
     """
     dataset = Path(dataset)
     exclude = set(exclude)
-    coco, objects = read_coco(dataset / "annotations.json")
+    coco, objects = read_coco(dataset.joinpath("annotations.json"))
     images = sorted((image for image in coco["images"] if image["file_name"] not in exclude), key=lambda image: image["id"])
     random.Random(seed).shuffle(images)
-    return [Sample(dataset / "images" / image["file_name"], objects[image["id"]]) for image in images[:count]]
+    return [Sample(dataset.joinpath("images", image["file_name"]), objects[image["id"]]) for image in images[:count]]
 
 
 def coco_mix(model, checked, settings):
@@ -93,7 +93,7 @@ def coco_mix(model, checked, settings):
     if tuple(model.categories) != COCO_CLASSES:
         print("COCO images are not mixed in: the model does not use the COCO categories")
         return [], []
-    if not (settings.coco / "annotations.json").is_file():
+    if not settings.coco.joinpath("annotations.json").is_file():
         print(f"COCO images are not mixed in: {settings.coco} not found (python scripts/fetch_coco_subset.py)")
         return [], []
     wanted = settings.mix_coco + settings.check_coco
@@ -211,7 +211,7 @@ def save_tuned(model, out_dir, settings):
     model.task.save_to_preset(str(out_dir))
     model.configure_decoder()
     settings = {"labels": list(model.categories), "created": date.today().isoformat(), **settings}
-    (Path(out_dir) / SETTINGS_FILE).write_text(json.dumps(settings, indent=2), encoding="utf-8")
+    Path(out_dir).joinpath(SETTINGS_FILE).write_text(json.dumps(settings, indent=2), encoding="utf-8")
 
 
 def ground_truth_pairs(samples):
@@ -292,7 +292,7 @@ def fine_tune(model, check_dir, checked, settings, open_model, finder, out_dir=N
     after = {name: count_accuracy(tuned, find, samples, settings.confidence) for name, samples in checks}
 
     report = tune_report(model.name, out_dir, settings, before, after, losses, minutes, describe_checked(checked))
-    (out_dir / REPORT_FILE).write_text(report, encoding="utf-8")
+    out_dir.joinpath(REPORT_FILE).write_text(report, encoding="utf-8")
     return out_dir, report
 
 

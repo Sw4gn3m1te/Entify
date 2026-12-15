@@ -13,9 +13,9 @@ from entify.detection.inference.pipeline import object_finder, predict_dataset
 from entify.detection.models import DEFAULT_MODEL, load_model
 
 BENCHMARK_DIR = Path(__file__).resolve().parent
-DATA_DIR = BENCHMARK_DIR / "data"
-RESULTS_FILE = BENCHMARK_DIR / "benchmark_results.md"
-FETCH_SCRIPT = BENCHMARK_DIR.parent / "scripts" / "fetch_coco_subset.py"
+DATA_DIR = BENCHMARK_DIR.joinpath("data")
+RESULTS_FILE = BENCHMARK_DIR.joinpath("benchmark_results.md")
+FETCH_SCRIPT = BENCHMARK_DIR.parent.joinpath("scripts", "fetch_coco_subset.py")
 
 
 def markdown_table(frame, formats):
@@ -30,11 +30,11 @@ def markdown_table(frame, formats):
 
 def fetch_subset(seed):
     subprocess.run([sys.executable, str(FETCH_SCRIPT), "--seed", str(seed), "--data-dir", str(DATA_DIR)], check=True)
-    return DATA_DIR / "coco_subset"
+    return DATA_DIR.joinpath("coco_subset")
 
 
 def run(args, dataset):
-    truth, files = comparison.load_ground_truth(dataset / "annotations.json")
+    truth, files = comparison.load_ground_truth(dataset.joinpath("annotations.json"))
     model = load_model(args.model, args.labels, args.thresholds[0], args.overlap, args.min_area, args.verbose)
     find = object_finder(model, args.tile, args.overlap, args.sharpen)
     predictions = predict_dataset(find, dataset, files, args.thresholds)

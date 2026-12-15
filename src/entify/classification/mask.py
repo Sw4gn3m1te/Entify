@@ -22,7 +22,7 @@ import json
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 
-MASKS_DIR = Path(__file__).parent / "masks"
+MASKS_DIR = Path(__file__).parent.joinpath("masks")
 DEFAULT_MASK = "cards"
 SHAPES = ("rect", "rounded", "ellipse", "none")
 SIZE_STEP = 32
@@ -117,7 +117,7 @@ def load_mask(name_or_path):
         if str(name_or_path) not in builtin:
             raise ValueError(f"unknown mask {name_or_path!r}, built in are {', '.join(builtin)} "
                              "(or give the path of a mask file)")
-        path = MASKS_DIR / f"{name_or_path}.json"
+        path = MASKS_DIR.joinpath(f"{name_or_path}.json")
     try:
         data = json.loads(path.read_text(encoding="utf-8"))
     except OSError as error:

@@ -25,13 +25,13 @@ from entify.images import load_image
 
 BENCHMARK_DIR = Path(__file__).resolve().parent
 REPO_DIR = BENCHMARK_DIR.parent
-DATA_DIR = BENCHMARK_DIR / "data"
-RESULTS_FILE = BENCHMARK_DIR / "model_comparison.md"
-USED_SUBSETS = [REPO_DIR / "data" / "coco_subset", DATA_DIR / "coco_subset"]
+DATA_DIR = BENCHMARK_DIR.joinpath("data")
+RESULTS_FILE = BENCHMARK_DIR.joinpath("model_comparison.md")
+USED_SUBSETS = [REPO_DIR.joinpath("data", "coco_subset"), DATA_DIR.joinpath("coco_subset")]
 SCORE_FLOOR = 0.05            # detections down to this score are kept, for the precision-recall curve
 BANDS = [(1, 2), (3, 6), (7, None)]  # objects per image, the images with the category are spread evenly over these
 
-sys.path.insert(0, str(REPO_DIR / "scripts"))
+sys.path.insert(0, str(REPO_DIR.joinpath("scripts")))
 import fetch_coco_subset as coco_files  # noqa: E402  (download and caching of COCO val2017)
 
 
@@ -41,13 +41,13 @@ def used_images(models):
     """File names of COCO images that a model may have seen: the repository's subsets and fine-tuning images."""
     names, sources = set(), []
     for subset in USED_SUBSETS:
-        annotations = subset / "annotations.json"
+        annotations = subset.joinpath("annotations.json")
         if annotations.exists():
             found = {image["file_name"] for image in json.loads(annotations.read_text(encoding="utf-8"))["images"]}
             names |= found
             sources.append(f"{len(found)} from `{subset.relative_to(REPO_DIR).as_posix()}`")
     for spec in models:
-        settings = Path(spec) / "entify.json"
+        settings = Path(spec).joinpath("entify.json")
         if settings.exists():
             images = json.loads(settings.read_text(encoding="utf-8")).get("training", {}).get("images", {})
             found = {Path(path).name for group in images.values() for path in group}
@@ -77,25 +77,25 @@ def select_images(coco, category_id, count, without, seed, excluded):
 
 
 def holdout_dataset(args, excluded):
-    coco = coco_files.load_annotations(DATA_DIR / "cache")
+    coco = coco_files.load_annotations(DATA_DIR.joinpath("cache"))
     category_id = next((c["id"] for c in coco["categories"] if c["name"] == args.category), None)
     if category_id is None:
         raise SystemExit(f"compare_models: {args.category!r} is not a COCO category")
     picked, annotations = select_images(coco, category_id, args.images, args.without, args.seed, excluded)
-    out_dir = DATA_DIR / f"{args.category.replace(' ', '_')}_holdout"
+    out_dir = DATA_DIR.joinpath(f"{args.category.replace(' ', '_')}_holdout")
     images_by_id = {image["id"]: image for image in coco["images"]}
     images = [images_by_id[i] for i in picked]
     print(f"Downloading missing images to {out_dir}")
     for image in progress(images):
-        target = out_dir / "images" / image["file_name"]
+        target = out_dir.joinpath("images", image["file_name"])
         if not target.exists():
             coco_files.download(image["coco_url"], target)
     subset = {
         "info": coco["info"], "licenses": coco["licenses"], "categories": coco["categories"],
         "images": images, "annotations": [a for i in picked for a in annotations[i]],
     }
-    (out_dir / "annotations.json").write_text(json.dumps(subset), encoding="utf-8")
-    coco_files.write_sources(out_dir / "SOURCES.md", coco, images)
+    out_dir.joinpath("annotations.json").write_text(json.dumps(subset), encoding="utf-8")
+    coco_files.write_sources(out_dir.joinpath("SOURCES.md"), coco, images)
     truth = {image["file_name"]: [] for image in images}
     for annotation in subset["annotations"]:
         if annotation["category_id"] == category_id:
@@ -146,7 +146,7 @@ def score_model(spec, args, dataset, truth):
     started = time.perf_counter()
     per_image = {}
     for name in progress(list(truth)):
-        detections = find(load_image(dataset / "images" / name)).only(label)
+        detections = find(load_image(dataset.joinpath("images", name))).only(label)
         per_image[name] = (detections.scores, match(detections.boxes, detections.scores, truth[name], args.iou))
     seconds = time.perf_counter() - started
 
@@ -281,8 +281,8 @@ def main():
     args.thresholds = sorted(set(args.thresholds))
     if args.models is None:
         args.models = [DEFAULT_MODEL] + sorted(
-            str(path.relative_to(REPO_DIR).as_posix()) for path in (REPO_DIR / "models").glob("*_ft*")
-            if (path / "entify.json").exists()
+            str(path.relative_to(REPO_DIR).as_posix()) for path in REPO_DIR.joinpath("models").glob("*_ft*")
+            if path.joinpath("entify.json").exists()
         )
     if not 0 <= args.without <= args.images:
         raise SystemExit("compare_models: --without must be between 0 and --images")

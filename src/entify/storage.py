@@ -5,9 +5,9 @@ PROJECT_ROOT = Path(__file__).resolve().parents[2]
 
 def get_storage_dir(name):
     # Keep files in the project's own folders when running from the source tree, otherwise in the user's cache.
-    if (PROJECT_ROOT / "pyproject.toml").is_file():
-        return PROJECT_ROOT / name
-    return Path.home() / ".cache" / "entify" / name
+    if PROJECT_ROOT.joinpath("pyproject.toml").is_file():
+        return PROJECT_ROOT.joinpath(name)
+    return Path.home().joinpath(".cache", "entify", name)
 
 
 DATA_DIR = get_storage_dir("data")
@@ -24,4 +24,4 @@ def folder_number(path, prefix):
 def get_next_numbered_dir(parent, prefix):
     """parent/<prefix>N with N one above the highest number in use."""
     numbers = [folder_number(path, prefix) for path in Path(parent).glob(f"{prefix}*")]
-    return Path(parent) / f"{prefix}{max((n for n in numbers if n is not None), default=0) + 1}"
+    return Path(parent).joinpath(f"{prefix}{max((n for n in numbers if n is not None), default=0) + 1}")

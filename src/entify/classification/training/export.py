@@ -12,7 +12,6 @@ from onnxruntime.quantization.shape_inference import quant_pre_process
 
 from entify import __version__
 from entify.classification.mask import mask_to_dict
-from entify.classification.paths import CLASSES_FILE, FP32_FILE, INT8_FILE, WEIGHTS_FILE
 
 from .train import EVAL_BATCH, batches
 
@@ -51,7 +50,7 @@ class AugmentedCalibration(CalibrationDataReader):
 
 def quantize(fp32_path, int8_path, calibration):
     with tempfile.TemporaryDirectory(prefix="entify-quant-") as folder:
-        prepared = Path(folder) / "prepared.onnx"
+        prepared = Path(folder).joinpath("prepared.onnx")
         quant_pre_process(str(fp32_path), str(prepared))
         quantize_static(
             prepared, int8_path, calibration, quant_format=QuantFormat.QDQ, per_channel=True,
@@ -107,16 +106,17 @@ def classes_json(labels, height, width, mask):
     }
 
 
-def export_model(model, augmenter, sampler, labels, settings, mask, out_dir):
+def export_model(model, augmenter, sampler, labels, settings, mask, out_dir, fp32_file="model_fp32.onnx",
+                 int8_file="model.onnx", weights_file="model.pt", classes_file="classes.json"):
     out_dir = Path(out_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
     height, width = settings.height, settings.width
-    paths = {"fp32": out_dir / FP32_FILE, "int8": out_dir / INT8_FILE}
+    paths = {"fp32": out_dir.joinpath(fp32_file), "int8": out_dir.joinpath(int8_file)}
     export_onnx(model, paths["fp32"], height, width)
-    torch.save(model.state_dict(), out_dir / WEIGHTS_FILE)
+    torch.save(model.state_dict(), out_dir.joinpath(weights_file))
     calibration = AugmentedCalibration(augmenter, sampler)
     quantize(paths["fp32"], paths["int8"], calibration)
-    (out_dir / CLASSES_FILE).write_text(
+    out_dir.joinpath(classes_file).write_text(
         json.dumps(classes_json(labels, height, width, mask), indent=1, ensure_ascii=False), encoding="utf-8")
     return paths, parity(model, paths, calibration.array)
 

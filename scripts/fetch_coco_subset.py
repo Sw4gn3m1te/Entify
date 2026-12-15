@@ -9,7 +9,7 @@ from pathlib import Path
 
 ANNOTATIONS_URL = "http://images.cocodataset.org/annotations/annotations_trainval2017.zip"
 ANNOTATIONS_MEMBER = "annotations/instances_val2017.json"
-DATA_DIR = Path(__file__).resolve().parents[1] / "data"
+DATA_DIR = Path(__file__).resolve().parents[1].joinpath("data")
 
 
 def download(url, target):
@@ -21,7 +21,7 @@ def download(url, target):
 
 
 def load_annotations(cache_dir):
-    archive = cache_dir / "annotations_trainval2017.zip"
+    archive = cache_dir.joinpath("annotations_trainval2017.zip")
     if not archive.exists():
         print(f"Downloading {ANNOTATIONS_URL}")
         download(ANNOTATIONS_URL, archive)
@@ -43,7 +43,7 @@ def usable_images(coco):
 def subset_image_ids(folders):
     ids = set()
     for folder in folders:
-        subset = json.loads((folder / "annotations.json").read_text(encoding="utf-8"))
+        subset = json.loads(folder.joinpath("annotations.json").read_text(encoding="utf-8"))
         ids |= {image["id"] for image in subset["images"]}
     return ids
 
@@ -102,9 +102,9 @@ def main():
     )
     args = parser.parse_args()
 
-    out_dir = args.data_dir / args.name
-    image_dir = out_dir / "images"
-    coco = load_annotations(args.data_dir / "cache")
+    out_dir = args.data_dir.joinpath(args.name)
+    image_dir = out_dir.joinpath("images")
+    coco = load_annotations(args.data_dir.joinpath("cache"))
     annotations = usable_images(coco)
     for image_id in subset_image_ids(args.exclude):
         annotations.pop(image_id, None)
@@ -113,7 +113,7 @@ def main():
     images_by_id = {image["id"]: image for image in coco["images"]}
     images = [images_by_id[i] for i in selected]
     for n, image in enumerate(images, 1):
-        target = image_dir / image["file_name"]
+        target = image_dir.joinpath(image["file_name"])
         if not target.exists():
             download(image["coco_url"], target)
         print(f"[{n}/{len(images)}] {image['file_name']}")
@@ -125,8 +125,8 @@ def main():
         "images": images,
         "annotations": [a for i in selected for a in annotations[i]],
     }
-    (out_dir / "annotations.json").write_text(json.dumps(subset), encoding="utf-8")
-    write_sources(out_dir / "SOURCES.md", coco, images)
+    out_dir.joinpath("annotations.json").write_text(json.dumps(subset), encoding="utf-8")
+    write_sources(out_dir.joinpath("SOURCES.md"), coco, images)
 
     categories = {a["category_id"] for a in subset["annotations"]}
     print(f"{len(images)} images, {len(subset['annotations'])} objects, {len(categories)} of 80 categories")

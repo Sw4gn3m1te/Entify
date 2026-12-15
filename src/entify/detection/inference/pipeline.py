@@ -30,7 +30,7 @@ def predict_dataset(find, dataset, files, thresholds):
     """Detections per file name of the images in dataset/images."""
     predictions = {}
     for n, name in enumerate(progress(files), 1):
-        predictions[name] = find(load_image(dataset / "images" / name))
+        predictions[name] = find(load_image(dataset.joinpath("images", name)))
         tqdm.write(f"[{n}/{len(files)}] {name}: {counts_by_threshold(predictions[name], thresholds)}")
     return predictions
 

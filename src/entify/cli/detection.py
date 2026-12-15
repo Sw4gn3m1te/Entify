@@ -78,7 +78,7 @@ def mark(args):
         groups = [(sort, detections.only(model.label_of[sort])) for sort in sorts]
         if all_sorts:
             groups = [(sort, selected) for sort, selected in groups if len(selected.labels)]
-        target = args.out / f"{path.stem}_{suffix}.jpg"
+        target = args.out.joinpath(f"{path.stem}_{suffix}.jpg")
         save_figure(render(image, groups, args.print_confidence, args.dim), target)
         found = ", ".join(f"{len(selected.labels)} {sort}" for sort, selected in groups) or "nothing found"
         return f"{found} -> {target}"
@@ -90,7 +90,7 @@ def mark(args):
 def compare(args):
     from entify.detection.inference import comparison
 
-    truth, files = comparison.load_ground_truth(args.path / "annotations.json")
+    truth, files = comparison.load_ground_truth(args.path.joinpath("annotations.json"))
     thresholds = sorted(set(args.thresholds))
     model = open_model(args, thresholds[0])
     predictions = predict_dataset(finder(args, model), args.path, files, thresholds)
@@ -98,10 +98,10 @@ def compare(args):
     summary, by_category, true, predicted = comparison.compare(truth, predictions, thresholds, model.categories)
     best = comparison.best_threshold(summary)
     args.out.mkdir(parents=True, exist_ok=True)
-    summary.to_csv(args.out / "summary.csv", index=False)
-    by_category.to_csv(args.out / "errors_by_category.csv", index=False)
-    comparison.plot_error_by_threshold(summary, args.out / "error_by_threshold.png")
-    comparison.plot_predicted_vs_true(true, predicted[best], best, args.out / "predicted_vs_true.png")
+    summary.to_csv(args.out.joinpath("summary.csv"), index=False)
+    by_category.to_csv(args.out.joinpath("errors_by_category.csv"), index=False)
+    comparison.plot_error_by_threshold(summary, args.out.joinpath("error_by_threshold.png"))
+    comparison.plot_predicted_vs_true(true, predicted[best], best, args.out.joinpath("predicted_vs_true.png"))
 
     print()
     print(comparison.summary_table(summary).to_string(index=False))

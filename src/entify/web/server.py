@@ -8,7 +8,7 @@ from fastapi.staticfiles import StaticFiles
 
 from .certificates import get_self_signed_certificate
 
-STATIC_DIR = Path(__file__).parent / "static"
+STATIC_DIR = Path(__file__).parent.joinpath("static")
 
 # Windows can map .js to text/plain in the registry, which browsers refuse for module scripts.
 mimetypes.add_type("text/javascript", ".js")
@@ -28,10 +28,10 @@ def page_app(title, page):
 
     @app.get("/", include_in_schema=False)
     def index():
-        return FileResponse(STATIC_DIR / page / "index.html")
+        return FileResponse(STATIC_DIR.joinpath(page, "index.html"))
 
-    app.mount(f"/{page}", StaticFiles(directory=STATIC_DIR / page), name=page)
-    app.mount("/common", StaticFiles(directory=STATIC_DIR / "common"), name="common")
+    app.mount(f"/{page}", StaticFiles(directory=STATIC_DIR.joinpath(page)), name=page)
+    app.mount("/common", StaticFiles(directory=STATIC_DIR.joinpath("common")), name="common")
     return app
 
 

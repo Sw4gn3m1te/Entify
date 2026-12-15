@@ -19,7 +19,7 @@ FALLBACK_WIDTH = 1920
 DOWNLOAD_PAUSE = 2
 MAX_WAIT = 30
 CHUNK_SIZE = 64 * 1024
-DATA_DIR = Path(__file__).resolve().parents[1] / "data"
+DATA_DIR = Path(__file__).resolve().parents[1].joinpath("data")
 DEFAULT_QUERY = 'crowd OR herd OR flock OR "parking lot" OR "traffic jam" OR "bicycle parking" OR market'
 
 TITLES = [
@@ -159,14 +159,14 @@ def write_sources(path, rows):
 
 
 def download(metadata, out_dir):
-    sources_path = out_dir / "SOURCES.md"
+    sources_path = out_dir.joinpath("SOURCES.md")
     rows = read_sources(sources_path)
     for n, (title, info) in enumerate(metadata.items(), 1):
         if info is None:
             print(f"[{n}/{len(metadata)}] missing on Commons: {title}")
             continue
         meta = info.get("extmetadata", {})
-        target = out_dir / file_name(title)
+        target = out_dir.joinpath(file_name(title))
         if not target.exists():
             label = f"[{n}/{len(metadata)}] {shorten(target.name)}"
             saved = save(candidate_urls(info), target, label)
@@ -201,13 +201,13 @@ def main():
         if not 1 <= args.count <= MAX_RESULTS:
             parser.error(f"--count must be between 1 and {MAX_RESULTS}")
         seed = args.seed if args.seed is not None else random.randrange(2**32)
-        out_dir = args.data_dir / "highres_random"
+        out_dir = args.data_dir.joinpath("highres_random")
         metadata = fetch_random(args.query, args.count, args.min_width, seed)
         if not metadata:
             print("No photos matched the search.")
             return
     else:
-        out_dir = args.data_dir / "highres"
+        out_dir = args.data_dir.joinpath("highres")
         metadata = fetch_titles(TITLES)
 
     out_dir.mkdir(parents=True, exist_ok=True)

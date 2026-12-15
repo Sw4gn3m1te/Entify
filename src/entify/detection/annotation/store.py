@@ -17,7 +17,7 @@ class CheckStore:
     """
 
     def __init__(self, folder, categories, model_name):
-        self.path = Path(folder) / ANNOTATIONS_FILE
+        self.path = Path(folder).joinpath(ANNOTATIONS_FILE)
         self.model_name = model_name
         self.categories = CocoCategories.from_names(categories)
         self.images = {}

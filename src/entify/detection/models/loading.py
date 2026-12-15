@@ -59,20 +59,20 @@ def get_local_preset(preset):
     match = re.fullmatch(r"kaggle://(.+)/(\d+)", handle)
     if not match:
         return preset
-    target = MODELS_DIR / f"{preset}_v{match[2]}"
-    if not (target / DOWNLOADED).exists():
+    target = MODELS_DIR.joinpath(f"{preset}_v{match[2]}")
+    if not target.joinpath(DOWNLOADED).exists():
         import kagglehub
 
         print(f"Downloading model {preset} to {target}")
         kagglehub.model_download(handle.removeprefix("kaggle://"), output_dir=str(target))
-        (target / DOWNLOADED).touch()
+        target.joinpath(DOWNLOADED).touch()
     return str(target)
 
 
 def read_settings(source):
     # Settings for a model live in entify.json inside a model folder, or in <name>.entify.json next to a model file.
     path = Path(source)
-    settings_file = path / SETTINGS_FILE if path.is_dir() else path.with_name(f"{path.stem}.{SETTINGS_FILE}")
+    settings_file = path.joinpath(SETTINGS_FILE) if path.is_dir() else path.with_name(f"{path.stem}.{SETTINGS_FILE}")
     if not settings_file.is_file():
         return {}
     try:
@@ -99,7 +99,7 @@ def resolve_categories(spec, labels_file, settings):
 
 
 def is_plain_model(path):
-    return path.suffix.lower() in (".keras", ".h5") or (path / "saved_model.pb").is_file()
+    return path.suffix.lower() in (".keras", ".h5") or path.joinpath("saved_model.pb").is_file()
 
 
 def load_plain(path, settings):

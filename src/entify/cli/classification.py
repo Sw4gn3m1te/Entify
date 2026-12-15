@@ -3,7 +3,6 @@ from pathlib import Path
 
 from entify.classification.collection.collect import DEFAULT_OUT as DEFAULT_PHOTOS_OUT
 from entify.classification.mask import DEFAULT_MASK, get_builtin_masks, parse_size
-from entify.classification.paths import MODEL_PREFIX, REPORT_FILE
 from entify.classification.training.settings import TrainSettings
 
 from .common import add_serve_options, bounded, check_certificate, display_path, exits_on, fraction, needs_extra, \
@@ -58,7 +57,7 @@ def learn(args):
     with exits_on(OSError, ValueError):
         out, files = learn_model(args.labels, args.training_data, args.start, options, args.mask, args.test_data,
                                  args.skip_no_data, args.out)
-    print(f"\nModel written to {out}, report in {out / REPORT_FILE}")
+    print(f"\nModel written to {out}, report in {out.joinpath('report.md')}")
     for label, file in files.items():
         print(f"  {label}: {file['size_mb']:.1f} MB, {file['latency_ms']:.1f} ms per image on one CPU thread")
 
@@ -150,7 +149,7 @@ def add_parsers(commands):
     add_options(learn_parser, SETTING_OPTIONS, defaults)
     learn_parser.add_argument(
         "--out", type=Path, metavar="FOLDER",
-        help=f"folder for the model (default: models/{MODEL_PREFIX}<N>, or the folder of a continued run); the "
+        help="folder for the model (default: models/classifier_<N>, or the folder of a continued run); the "
              "training state is saved there as checkpoint.pt after every epoch",
     )
     effect_options = learn_parser.add_argument_group(
@@ -169,7 +168,7 @@ def add_parsers(commands):
     )
     identify_parser.add_argument(
         "-m", "--model", type=Path, metavar="FOLDER",
-        help=f"model folder (default: the newest models/{MODEL_PREFIX}<N>)",
+        help="model folder (default: the newest models/classifier_<N>)",
     )
     identify_parser.add_argument("--top", type=positive, default=5, help="number of candidates to show (default: 5)")
     identify_parser.add_argument("--fp32", action="store_true", help="use the float model instead of the int8 one")

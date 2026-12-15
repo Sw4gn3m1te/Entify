@@ -7,20 +7,19 @@ from PIL import Image
 
 from entify.classification.labels import fit_to_input, load_crop
 from entify.classification.mask import crop_box, stored_mask
-from entify.classification.paths import CLASSES_FILE, FP32_FILE, INT8_FILE, MODEL_PREFIX, model_number
-from entify.storage import MODELS_DIR
+from entify.storage import MODELS_DIR, folder_number
 
 
 class IdentifyError(ValueError):
     pass
 
 
-def get_latest_model(models_dir=MODELS_DIR):
-    folders = [path for path in Path(models_dir).glob(f"{MODEL_PREFIX}*")
-               if model_number(path) is not None and (path / CLASSES_FILE).is_file()]
+def get_latest_model(models_dir=MODELS_DIR, prefix="classifier_", classes_file="classes.json"):
+    folders = [path for path in Path(models_dir).glob(f"{prefix}*")
+               if folder_number(path, prefix) is not None and path.joinpath(classes_file).is_file()]
     if not folders:
-        raise IdentifyError(f"no {MODEL_PREFIX}<N> model in {models_dir}, train one with entify learn")
-    return max(folders, key=model_number)
+        raise IdentifyError(f"no {prefix}<N> model in {models_dir}, train one with entify learn")
+    return max(folders, key=lambda path: folder_number(path, prefix))
 
 
 def model_input(pixels, height, width):
@@ -32,20 +31,22 @@ def model_input(pixels, height, width):
 class Identifier:
     """A model from entify learn: its labels, its mask and its ONNX session."""
 
-    def __init__(self, model_dir, int8=True):
+    def __init__(self, model_dir, int8=True, int8_file="model.onnx", fp32_file="model_fp32.onnx",
+                 classes_file="classes.json"):
         self.model_dir = Path(model_dir)
         self.int8 = int8
-        model_file = self.model_dir / (INT8_FILE if int8 else FP32_FILE)
-        for path in (self.model_dir / CLASSES_FILE, model_file):
+        model_file = self.model_dir.joinpath(int8_file if int8 else fp32_file)
+        classes_path = self.model_dir.joinpath(classes_file)
+        for path in (classes_path, model_file):
             if not path.is_file():
                 raise IdentifyError(f"{self.model_dir} is not a complete model: {path.name} is missing")
         try:
-            classes = json.loads((self.model_dir / CLASSES_FILE).read_text(encoding="utf-8"))
+            classes = json.loads(classes_path.read_text(encoding="utf-8"))
             _, _, self.height, self.width = classes["input"]["shape"]
             self.labels = [entry["label"] for entry in classes["classes"]]
             self.mask = stored_mask(classes.get("mask"))
         except (ValueError, KeyError, TypeError) as error:
-            raise IdentifyError(f"{self.model_dir}: unreadable {CLASSES_FILE}, or a model of an older entify version "
+            raise IdentifyError(f"{self.model_dir}: unreadable {classes_file}, or a model of an older entify version "
                                 f"without labels ({error})") from error
         try:
             self.session = ort.InferenceSession(str(model_file), providers=["CPUExecutionProvider"])

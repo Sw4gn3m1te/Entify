@@ -6,8 +6,7 @@ import torch
 
 from entify.classification.labels import is_cropped, labelled_images, read_label_csv
 from entify.classification.mask import DEFAULT_MASK, Mask, load_mask, mask_to_dict, stored_mask
-from entify.classification.paths import CHECKPOINT_FILE, FP32_FILE, INT8_FILE, METRICS_FILE, REPORT_FILE, \
-    get_next_model_dir
+from entify.storage import MODELS_DIR, get_next_numbered_dir
 
 from .augment import ImageAugmenter
 from .export import export_model, measure_files
@@ -118,7 +117,7 @@ class Start:
 
 
 def learn(labels_file, training_dir, start, options=None, mask_name=None, test_dir=None, skip_no_data=False,
-          out_dir=None):
+          out_dir=None, metrics_file="metrics.json", report_file="report.md"):
     """Trains a classifier. start is a base model file or the checkpoint.pt of a run to continue; options are
     TrainSettings and Effects fields by name, used for new runs."""
     start = Start.open(start, options or {}, mask_name)
@@ -138,11 +137,10 @@ def learn(labels_file, training_dir, start, options=None, mask_name=None, test_d
     test = (image_tensors(test_data.paths, *size, mask), torch.tensor(test_data.classes)) if test_data else None
 
     if not out_dir:
-        out_dir = start.path.parent if start.resume else get_next_model_dir()
+        out_dir = start.path.parent if start.resume else get_next_numbered_dir(MODELS_DIR, "classifier_")
     out_dir = Path(out_dir)
-    print(f"Writing to {out_dir} with mask {mask.name}; if the run stops, continue it with "
-          f"--in {out_dir / CHECKPOINT_FILE}")
     checkpoint = Checkpoint(out_dir, run_identity(settings, mask, data, start.base))
+    print(f"Writing to {out_dir} with mask {mask.name}; if the run stops, continue it with --in {checkpoint.path}")
     model, training = train(augmenter, sampler, test, settings, start.base, device, checkpoint, start.resume)
 
     paths, parity = export_model(model, augmenter, sampler, data.labels, settings, mask, out_dir)
@@ -155,10 +153,10 @@ def learn(labels_file, training_dir, start, options=None, mask_name=None, test_d
     files = measure_files(paths, *size)
     sources = {"labels": str(labels_file), "training_data": str(training_dir),
                "test_data": str(test_dir) if test_dir else None, "base": str(start.base), "mask": mask.name}
-    (out_dir / METRICS_FILE).write_text(json.dumps(
+    out_dir.joinpath(metrics_file).write_text(json.dumps(
         {"data": sources, "training": training, "files": files, "export_check": parity}, indent=1), encoding="utf-8")
-    (out_dir / REPORT_FILE).write_text(report(data, test_data, sources, training, files, parity, mask, out_dir),
-                                       encoding="utf-8")
+    out_dir.joinpath(report_file).write_text(report(data, test_data, sources, training, files, parity, mask, out_dir),
+                                             encoding="utf-8")
     checkpoint.remove()
     return out_dir, files
 
@@ -241,7 +239,7 @@ def report(data, test_data, sources, training, files, parity, mask, out_dir):
         "",
         "## Using the model",
         "",
-        f"Files: `{INT8_FILE}` (int8) and `{FP32_FILE}` (float reference), ONNX opset 17, `classes.json` with the "
+        f"Files: `model.onnx` (int8) and `model_fp32.onnx` (float reference), ONNX opset 17, `classes.json` with the "
         "label of each class.",
         "",
         "Input:",

@@ -11,11 +11,11 @@ from entify.classification.frames import frame_from
 from entify.classification.inference.recognize import Recognizer
 from entify.classification.labels import folder_name, read_label_csv
 from entify.classification.mask import DEFAULT_MASK, load_mask, page_mask
-from entify.classification.paths import CLASSIFY_DIR
 from entify.images import get_image_paths
+from entify.storage import DATA_DIR
 from entify.web import page_app, read_body, serve_phone_page
 
-DEFAULT_OUT = CLASSIFY_DIR / "photos"
+DEFAULT_OUT = DATA_DIR.joinpath("classify", "photos")
 MAX_PHOTO_BYTES = 40 * 1024 * 1024
 DETECT_FRAMES = 3
 SIGNATURES = {b"\xff\xd8\xff": ".jpg", b"\x89PNG": ".png", b"RIFF": ".webp"}
@@ -83,17 +83,17 @@ class PhotoStore:
         return {folder.name: len(get_image_paths(folder)) for folder in self.out.iterdir() if folder.is_dir()}
 
     def save(self, label, tags, data):
-        folder = self.out / folder_name(label, self.split)
+        folder = self.out.joinpath(folder_name(label, self.split))
         suffix = photo_suffix(data)
         with self.lock:
             folder.mkdir(parents=True, exist_ok=True)
             stamp = datetime.now().strftime("%Y%m%d-%H%M%S-%f")[:-3]
-            path = folder / f"{stamp}{tag_part(tags, self.known_tags)}{suffix}"
+            path = folder.joinpath(f"{stamp}{tag_part(tags, self.known_tags)}{suffix}")
             path.write_bytes(data)
         return path
 
     def delete(self, folder, file):
-        path = (self.out / folder / file).resolve()
+        path = self.out.joinpath(folder, file).resolve()
         if path.parent.parent != self.out.resolve() or not path.is_file():
             raise FileNotFoundError(f"{folder}/{file}")
         with self.lock:
