@@ -6,7 +6,7 @@ import onnxruntime as ort
 from PIL import Image
 
 from entify.classification.labels import fit_to_input, load_crop
-from entify.classification.mask import crop_box, stored_mask
+from entify.classification.mask import Mask, crop_box
 from entify.storage import MODELS_DIR, folder_number
 
 
@@ -44,7 +44,7 @@ class Identifier:
             classes = json.loads(classes_path.read_text(encoding="utf-8"))
             _, _, self.height, self.width = classes["input"]["shape"]
             self.labels = [entry["label"] for entry in classes["classes"]]
-            self.mask = stored_mask(classes.get("mask"))
+            self.mask = Mask.from_stored(classes.get("mask"))
         except (ValueError, KeyError, TypeError) as error:
             raise IdentifyError(f"{self.model_dir}: unreadable {classes_file}, or a model of an older entify version "
                                 f"without labels ({error})") from error

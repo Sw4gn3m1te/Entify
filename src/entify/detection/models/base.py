@@ -1,7 +1,8 @@
 from dataclasses import dataclass
 
 import numpy as np
-from PIL import Image
+
+from entify.images import resize
 
 from .labels import BACKGROUND
 
@@ -75,12 +76,6 @@ def object_array(masks):
     array = np.empty(len(masks), dtype=object)
     array[:] = masks
     return array
-
-
-def resize(image, size, resample=Image.BILINEAR):
-    # Resize without cropping: KerasHub preprocessors would center-crop model inputs to a square.
-    height, width = size
-    return np.asarray(Image.fromarray(image).resize((width, height), resample))
 
 
 def letterbox(image, size):

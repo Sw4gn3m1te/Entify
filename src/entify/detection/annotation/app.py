@@ -4,7 +4,7 @@ import time
 import webbrowser
 from typing import Annotated
 
-from fastapi import HTTPException
+from fastapi import Body, HTTPException
 from fastapi.responses import FileResponse, Response
 from PIL import Image
 from pydantic import BaseModel, Field
@@ -13,7 +13,7 @@ from entify.images import get_exif_orientation, get_upright_size, load_image, op
 from entify.web import page_app, serve
 
 from .snap import BoxSnapper, Cancelled
-from .store import CheckStore
+from .store import CheckedImages
 
 
 Box = Annotated[list[float], Field(min_length=4, max_length=4)]
@@ -24,15 +24,6 @@ class CheckObject(BaseModel):
     category: str
     source: str = "manual"
     score: float | None = None
-
-
-class CheckUpdate(BaseModel):
-    objects: list[CheckObject]
-    complete: bool = False
-
-
-class SnapRequest(BaseModel):
-    box: Box
 
 
 class Preparer:
@@ -75,8 +66,9 @@ class CheckSession:
     scope: categories this check covers (entify check -s), None for all categories.
     """
 
-    def __init__(self, paths, model, find, store, snapper, scope=None):
-        self.paths, self.model, self.find, self.store, self.snapper, self.scope = paths, model, find, store, snapper, scope
+    def __init__(self, paths, model, find, checked, snapper, scope=None):
+        self.paths, self.model, self.find, self.checked = paths, model, find, checked
+        self.snapper, self.scope = snapper, scope
         self.model_lock = threading.Lock()
         self.proposals = {}
         self.sizes = [get_upright_size(path) for path in paths]
@@ -84,7 +76,7 @@ class CheckSession:
         if paths:
             # The detector's first call takes several seconds longer than the others, so it runs on the first image
             # that has nothing saved yet, then SAM is loaded, before the browser asks for anything.
-            unsaved = next((index for index, path in enumerate(paths) if store.get(path) is None), None)
+            unsaved = next((index for index, path in enumerate(paths) if checked.get(path) is None), None)
             self.preparer.want(([lambda: self.detect(unsaved)] if unsaved is not None else []) + [snapper.load])
 
     def path(self, image_id):
@@ -100,7 +92,7 @@ class CheckSession:
 
     def status(self, image_id):
         path = self.paths[image_id]
-        saved = self.store.get(path)
+        saved = self.checked.get(path)
         width, height = self.sizes[image_id]
         return {
             "id": image_id, "name": path.name, "width": width, "height": height,
@@ -112,7 +104,7 @@ class CheckSession:
             "model": self.model.name,
             "categories": list(self.model.selectable_categories),
             "scope": self.scope,
-            "output": str(self.store.path),
+            "output": str(self.checked.path),
             "images": [self.status(index) for index in range(len(self.paths))],
         }
 
@@ -137,12 +129,12 @@ class CheckSession:
         self.snapper.focus(str(self.paths[image_id]))
         tasks = [lambda: self.encode(image_id)]
         following = image_id + 1
-        if following < len(self.paths) and self.store.get(self.paths[following]) is None:
+        if following < len(self.paths) and self.checked.get(self.paths[following]) is None:
             tasks.append(lambda: self.detect(following))
         self.preparer.want(tasks)
 
     def annotations(self, image_id):
-        saved = self.store.get(self.path(image_id))
+        saved = self.checked.get(self.path(image_id))
         if saved is not None:
             result = {"objects": saved["objects"], "complete": self.is_checked(saved), "saved": True}
         else:
@@ -153,7 +145,7 @@ class CheckSession:
     def save(self, image_id, objects, complete):
         """Saves an image's objects; with a scope, complete ticks or unticks only the scope's categories."""
         path = self.path(image_id)
-        saved = self.store.get(path)
+        saved = self.checked.get(path)
         stored_complete, categories = (saved["complete"], set(saved["checked"])) if saved else (False, set())
         if self.scope is None:
             stored_complete = complete
@@ -161,7 +153,7 @@ class CheckSession:
             categories |= set(self.scope)
         else:
             stored_complete, categories = False, categories - set(self.scope)
-        self.store.put(path, self.sizes[image_id], objects, stored_complete, categories)
+        self.checked.put(path, self.sizes[image_id], objects, stored_complete, categories)
         return self.status(image_id)
 
     def snap(self, image_id, box):
@@ -195,13 +187,14 @@ def create_app(session):
         return session.annotations(image_id)
 
     @app.put("/api/images/{image_id}/annotations")
-    def save(image_id: int, update: CheckUpdate):
-        return session.save(image_id, [item.model_dump() for item in update.objects], update.complete)
+    def save(image_id: int, objects: Annotated[list[CheckObject], Body()],
+             complete: Annotated[bool, Body()] = False):
+        return session.save(image_id, [item.model_dump() for item in objects], complete)
 
     @app.post("/api/images/{image_id}/snap")
-    def snap(image_id: int, request: SnapRequest):
+    def snap(image_id: int, box: Annotated[Box, Body(embed=True)]):
         try:
-            return {"box": session.snap(image_id, request.box)}
+            return {"box": session.snap(image_id, box)}
         except Cancelled:
             raise HTTPException(409, "another image was opened while this one was being prepared")
 
@@ -210,10 +203,10 @@ def create_app(session):
 
 def run_check(paths, model, find, out_dir, port=8123, open_browser=True, verbose=False, scope=None):
     """Serves the check app; find(image) gives the model's detections."""
-    store = CheckStore(out_dir, model.selectable_categories, model.name)
-    app = create_app(CheckSession(paths, model, find, store, BoxSnapper(verbose), scope))
+    checked = CheckedImages(out_dir, model.selectable_categories, model.name)
+    app = create_app(CheckSession(paths, model, find, checked, BoxSnapper(verbose), scope))
     url = f"http://127.0.0.1:{port}/"
-    print(f"Check {len(paths)} images at {url}  (corrections are saved to {store.path}, stop with Ctrl+C)")
+    print(f"Check {len(paths)} images at {url}  (corrections are saved to {checked.path}, stop with Ctrl+C)")
     if open_browser:
         threading.Timer(1.0, webbrowser.open, [url]).start()
     serve(app, "127.0.0.1", port)

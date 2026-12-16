@@ -24,14 +24,14 @@ def load_ground_truth(annotation_path):
     return pairs, sorted(files.values())
 
 
-def count_grid(pairs, images, categories):
+def get_counts_by_image_and_category(pairs, images, categories):
     grid = pd.DataFrame(0, index=images, columns=categories)
     for (image, category), count in Counter(pairs).items():
         grid.loc[image, category] = count
     return grid
 
 
-def predicted_pairs(predictions, threshold, class_names):
+def get_predicted_image_categories(predictions, threshold, class_names):
     return [
         (image, class_names[label])
         for image, detections in predictions.items()
@@ -40,12 +40,13 @@ def predicted_pairs(predictions, threshold, class_names):
     ]
 
 
-def compare(truth_pairs, predictions, thresholds, class_names):
+def compute_count_comparison(truth_pairs, predictions, thresholds, class_names):
     images, categories = list(predictions), list(class_names)
-    true = count_grid(truth_pairs, images, categories)
+    true = get_counts_by_image_and_category(truth_pairs, images, categories)
     summary, by_category, predicted_grids = [], [], {}
     for threshold in thresholds:
-        predicted = count_grid(predicted_pairs(predictions, threshold, class_names), images, categories)
+        predicted_pairs = get_predicted_image_categories(predictions, threshold, class_names)
+        predicted = get_counts_by_image_and_category(predicted_pairs, images, categories)
         error = predicted - true
         present = (true + predicted).to_numpy() > 0
         correlation = pearsonr(true.to_numpy()[present], predicted.to_numpy()[present]).statistic
@@ -71,11 +72,11 @@ def compare(truth_pairs, predictions, thresholds, class_names):
     return pd.DataFrame(summary), pd.DataFrame(by_category), true, predicted_grids
 
 
-def best_threshold(summary):
-    return summary.loc[summary["mean absolute error per image"].idxmin(), "threshold"]
+def get_best_threshold(summary):
+    return summary.set_index("threshold")["mean absolute error per image"].idxmin()
 
 
-def styled_axes(figure):
+def add_styled_axes(figure):
     figure.set_facecolor(SURFACE)
     axes = figure.add_subplot()
     axes.set_facecolor(SURFACE)
@@ -91,7 +92,7 @@ def styled_axes(figure):
 
 def plot_error_by_threshold(summary, path):
     figure = Figure(figsize=(7, 4.2))
-    axes = styled_axes(figure)
+    axes = add_styled_axes(figure)
     thresholds = summary["threshold"]
     lines = [("mean absolute error", "mean absolute error per image"), ("mean error (bias)", "mean error per image")]
     for (label, column), color in zip(lines, SERIES):
@@ -99,7 +100,7 @@ def plot_error_by_threshold(summary, path):
         axes.annotate(label, (thresholds.iloc[-1], summary[column].iloc[-1]), xytext=(8, 0),
                       textcoords="offset points", va="center", color=SECONDARY_INK, fontsize=9)
     axes.axhline(0, color=BASELINE, linewidth=1)
-    best = best_threshold(summary)
+    best = get_best_threshold(summary)
     axes.axvline(best, color=MUTED_INK, linewidth=1, linestyle=":")
     axes.annotate(f"lowest error at {best:.2f}", (best, axes.get_ylim()[1]), xytext=(4, -12),
                   textcoords="offset points", color=SECONDARY_INK, fontsize=9)
@@ -115,7 +116,7 @@ def plot_error_by_threshold(summary, path):
 
 def plot_predicted_vs_true(true, predicted, threshold, path):
     figure = Figure(figsize=(5.5, 5.5))
-    axes = styled_axes(figure)
+    axes = add_styled_axes(figure)
     present = (true + predicted).to_numpy() > 0
     true_counts, predicted_counts = true.to_numpy()[present], predicted.to_numpy()[present]
     limit = max(true_counts.max(), predicted_counts.max()) + 1
@@ -133,10 +134,10 @@ def plot_predicted_vs_true(true, predicted, threshold, path):
     figure.savefig(path, dpi=150)
 
 
-def summary_table(summary):
+def get_rounded_summary(summary):
     return summary.round({"mean absolute error per image": 2, "mean error per image": 2, "pearson r": 3})
 
 
-def worst_categories(by_category, threshold, count=5):
+def get_worst_categories(by_category, threshold, count=5):
     rows = by_category[np.isclose(by_category["threshold"], threshold)]
     return rows.nlargest(count, "mean absolute error").round({"mean absolute error": 2, "mean error": 2})

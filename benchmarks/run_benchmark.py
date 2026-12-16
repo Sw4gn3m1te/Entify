@@ -9,7 +9,7 @@ from entify import __version__
 from entify.cli.common import fraction
 from entify.cli.detection import DEFAULT_THRESHOLDS, add_model_options
 from entify.detection.inference import comparison
-from entify.detection.inference.pipeline import object_finder, predict_dataset
+from entify.detection.inference.pipeline import make_find_function, predict_dataset
 from entify.detection.models import DEFAULT_MODEL, load_model
 
 BENCHMARK_DIR = Path(__file__).resolve().parent
@@ -36,14 +36,14 @@ def fetch_subset(seed):
 def run(args, dataset):
     truth, files = comparison.load_ground_truth(dataset.joinpath("annotations.json"))
     model = load_model(args.model, args.labels, args.thresholds[0], args.overlap, args.min_area, args.verbose)
-    find = object_finder(model, args.tile, args.overlap, args.sharpen)
+    find = make_find_function(model, args.tile, args.overlap, args.sharpen)
     predictions = predict_dataset(find, dataset, files, args.thresholds)
-    return truth, comparison.compare(truth, predictions, args.thresholds, model.categories)
+    return truth, comparison.compute_count_comparison(truth, predictions, args.thresholds, model.categories)
 
 
 def write_results(args, truth, results, runtime):
     summary, by_category, true, _ = results
-    best = comparison.best_threshold(summary)
+    best = comparison.get_best_threshold(summary)
     images = len(true.index)
     settings = [
         ("Date", date.today().isoformat()),
@@ -58,7 +58,7 @@ def write_results(args, truth, results, runtime):
         ("Runtime", f"{runtime:.0f} s"),
     ]
     table = summary.rename(columns={"predicted objects": f"predicted (true: {len(truth)})"}).drop(columns="true objects")
-    worst = comparison.worst_categories(by_category, best).drop(columns="threshold")
+    worst = comparison.get_worst_categories(by_category, best).drop(columns="threshold")
     lines = [
         "# Entify benchmark",
         "",

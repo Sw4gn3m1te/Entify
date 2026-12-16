@@ -47,6 +47,77 @@ class Mask:
     def whole_frame(self):
         return self.shape == "none"
 
+    @classmethod
+    def from_dict(cls, data, name):
+        """From the content of a mask file; raises ValueError for invalid content."""
+        if not isinstance(data, dict):
+            raise ValueError("expected a JSON object")
+        overlay = data.get("overlay", {})
+        if not isinstance(overlay, dict):
+            raise ValueError("overlay must be an object")
+        shape = overlay.get("shape")
+        if shape not in SHAPES:
+            raise ValueError(f"overlay.shape must be one of {', '.join(SHAPES)}")
+        text = data.get("text", {})
+        if not isinstance(text, dict) or not all(isinstance(text.get(key, ""), str) for key in TEXT_KEYS):
+            raise ValueError(f"text must be an object of strings ({', '.join(TEXT_KEYS)})")
+        nothing = data.get("nothing", "_none")
+        split = data.get("split", "")
+        if not isinstance(nothing, str) or not nothing.strip() or not isinstance(split, str):
+            raise ValueError("nothing must be a label and split a string")
+        geometry = {}
+        if shape != "none":
+            geometry = {
+                "aspect": parse_aspect(overlay.get("aspect")),
+                "fill": share(overlay.get("fill", 0.8), "overlay.fill", 0.05),
+                "radius": share(overlay.get("radius", 0.0), "overlay.radius", high=0.5),
+                "margin": share(data.get("margin", 0.0), "margin"),
+            }
+        return cls(name=name, description=str(data.get("description", "")), shape=shape,
+                   size=parse_size(data.get("size", "320x320")), nothing=nothing.strip(), split=split,
+                   text={key: text.get(key, "") for key in TEXT_KEYS}, **geometry)
+
+    @classmethod
+    def load(cls, name_or_path):
+        """A built-in mask by name, or a mask file by path; raises ValueError if it is unknown or invalid."""
+        path = Path(name_or_path)
+        if path.suffix.lower() != ".json":
+            builtin = get_builtin_masks()
+            if str(name_or_path) not in builtin:
+                raise ValueError(f"unknown mask {name_or_path!r}, built in are {', '.join(builtin)} "
+                                 "(or give the path of a mask file)")
+            path = MASKS_DIR.joinpath(f"{name_or_path}.json")
+        try:
+            data = json.loads(path.read_text(encoding="utf-8"))
+        except OSError as error:
+            raise ValueError(f"mask file {path}: {error.strerror or error}") from error
+        except ValueError as error:
+            raise ValueError(f"mask file {path}: {error}") from error
+        try:
+            return cls.from_dict(data, path.stem)
+        except ValueError as error:
+            raise ValueError(f"mask file {path}: {error}") from error
+
+    @classmethod
+    def from_stored(cls, data):
+        """From to_dict()'s output; None, as in models and training states of entify 0.6, is the card mask
+        all of them used."""
+        if data is None:
+            return cls.load(DEFAULT_MASK)
+        if not isinstance(data, dict):
+            raise ValueError("the stored mask is not an object")
+        return cls.from_dict(data, data.get("name", "custom"))
+
+    def to_dict(self):
+        """As stored in classes.json and in training checkpoints, readable with from_dict."""
+        data = {"name": self.name, "description": self.description, "overlay": {"shape": self.shape},
+                "size": f"{self.size[0]}x{self.size[1]}", "nothing": self.nothing, "split": self.split,
+                "text": dict(self.text)}
+        if not self.whole_frame:
+            data["overlay"].update(aspect=f"{self.aspect}:1", fill=self.fill, radius=self.radius)
+            data["margin"] = self.margin
+        return data
+
 
 def get_builtin_masks():
     return sorted(path.stem for path in MASKS_DIR.glob("*.json"))
@@ -79,76 +150,8 @@ def share(value, name, low=0.0, high=1.0):
     return float(value)
 
 
-def mask_from_dict(data, name):
-    """A Mask from the content of a mask file; raises ValueError for invalid content."""
-    if not isinstance(data, dict):
-        raise ValueError("expected a JSON object")
-    overlay = data.get("overlay", {})
-    if not isinstance(overlay, dict):
-        raise ValueError("overlay must be an object")
-    shape = overlay.get("shape")
-    if shape not in SHAPES:
-        raise ValueError(f"overlay.shape must be one of {', '.join(SHAPES)}")
-    text = data.get("text", {})
-    if not isinstance(text, dict) or not all(isinstance(text.get(key, ""), str) for key in TEXT_KEYS):
-        raise ValueError(f"text must be an object of strings ({', '.join(TEXT_KEYS)})")
-    nothing = data.get("nothing", "_none")
-    split = data.get("split", "")
-    if not isinstance(nothing, str) or not nothing.strip() or not isinstance(split, str):
-        raise ValueError("nothing must be a label and split a string")
-    geometry = {}
-    if shape != "none":
-        geometry = {
-            "aspect": parse_aspect(overlay.get("aspect")),
-            "fill": share(overlay.get("fill", 0.8), "overlay.fill", 0.05),
-            "radius": share(overlay.get("radius", 0.0), "overlay.radius", high=0.5),
-            "margin": share(data.get("margin", 0.0), "margin"),
-        }
-    return Mask(name=name, description=str(data.get("description", "")), shape=shape,
-                size=parse_size(data.get("size", "320x320")), nothing=nothing.strip(), split=split,
-                text={key: text.get(key, "") for key in TEXT_KEYS}, **geometry)
 
 
-def load_mask(name_or_path):
-    """A built-in mask by name, or a mask file by path; raises ValueError if it is unknown or invalid."""
-    path = Path(name_or_path)
-    if path.suffix.lower() != ".json":
-        builtin = get_builtin_masks()
-        if str(name_or_path) not in builtin:
-            raise ValueError(f"unknown mask {name_or_path!r}, built in are {', '.join(builtin)} "
-                             "(or give the path of a mask file)")
-        path = MASKS_DIR.joinpath(f"{name_or_path}.json")
-    try:
-        data = json.loads(path.read_text(encoding="utf-8"))
-    except OSError as error:
-        raise ValueError(f"mask file {path}: {error.strerror or error}") from error
-    except ValueError as error:
-        raise ValueError(f"mask file {path}: {error}") from error
-    try:
-        return mask_from_dict(data, path.stem)
-    except ValueError as error:
-        raise ValueError(f"mask file {path}: {error}") from error
-
-
-def mask_to_dict(mask):
-    """A Mask as stored in classes.json and in training checkpoints, readable with mask_from_dict."""
-    data = {"name": mask.name, "description": mask.description, "overlay": {"shape": mask.shape},
-            "size": f"{mask.size[0]}x{mask.size[1]}", "nothing": mask.nothing, "split": mask.split,
-            "text": dict(mask.text)}
-    if not mask.whole_frame:
-        data["overlay"].update(aspect=f"{mask.aspect}:1", fill=mask.fill, radius=mask.radius)
-        data["margin"] = mask.margin
-    return data
-
-
-def stored_mask(data):
-    """The Mask of mask_to_dict's output; None, as in models and training states of entify 0.6, is the card mask
-    all of them used."""
-    if data is None:
-        return load_mask(DEFAULT_MASK)
-    if not isinstance(data, dict):
-        raise ValueError("the stored mask is not an object")
-    return mask_from_dict(data, data.get("name", "custom"))
 
 
 def page_mask(mask):

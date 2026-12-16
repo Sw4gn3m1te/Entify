@@ -1,4 +1,4 @@
-from dataclasses import dataclass, field
+from dataclasses import asdict, dataclass, field, fields, replace
 
 
 @dataclass(frozen=True)
@@ -18,7 +18,7 @@ class Effects:
 
 
 @dataclass(frozen=True)
-class TrainSettings:
+class TrainingSettings:
     height: int = 448
     width: int = 320
     batch: int = 128
@@ -34,9 +34,21 @@ class TrainSettings:
     device: str = ""
     effects: Effects = field(default_factory=Effects)
 
+    @classmethod
+    def from_dict(cls, data):
+        """From the asdict() form, as stored in a training checkpoint."""
+        data = dict(data)
+        effects = Effects(**data.pop("effects"))
+        return cls(**data, effects=effects)
 
-def settings_from_dict(data):
-    """TrainSettings from their asdict() form, as stored in a training checkpoint."""
-    data = dict(data)
-    effects = Effects(**data.pop("effects"))
-    return TrainSettings(**data, effects=effects)
+    def with_options(self, options):
+        """A copy with the given options (TrainingSettings and Effects fields by name) changed."""
+        effect_names = {item.name for item in fields(Effects)}
+        effects = replace(self.effects, **{key: value for key, value in options.items() if key in effect_names})
+        return replace(self, effects=effects,
+                       **{key: value for key, value in options.items() if key not in effect_names})
+
+    def to_flat_dict(self):
+        """All fields, the Effects fields at the same level as the others."""
+        values = asdict(self)
+        return {**values.pop("effects"), **values}

@@ -10,12 +10,10 @@ import numpy as np
 from tqdm import tqdm
 
 from entify.detection.annotation.store import ANNOTATIONS_FILE
-from entify.detection.inference.pipeline import progress
-from entify.detection.models.base import resize
-from entify.detection.models.labels import COCO_CLASSES
+from entify.detection.inference.pipeline import get_progress_bar
 from entify.detection.models.loading import SETTINGS_FILE
-from entify.formats.coco import read_coco
-from entify.images import load_image
+from entify.formats.coco import COCO_CLASSES, read_coco
+from entify.images import load_image, resize
 from entify.storage import DATA_DIR, MODELS_DIR, get_next_numbered_dir
 
 REPORT_FILE = "tune_report.md"
@@ -223,14 +221,15 @@ def count_accuracy(model, find, samples, confidence):
     from entify.detection.inference import comparison
 
     predictions = {}
-    for sample in progress(samples):
+    for sample in get_progress_bar(samples):
         detections = find(load_image(sample.path))
         # On images checked only for some categories, only those are counted (the others are not ground truth).
         if sample.checked is not None:
             detections = detections.where(np.isin(detections.labels,
                                                   [model.label_of[name] for name in sample.checked]))
         predictions[sample.path.name] = detections
-    summary, *_ = comparison.compare(ground_truth_pairs(samples), predictions, [confidence], model.categories)
+    summary, *_ = comparison.compute_count_comparison(ground_truth_pairs(samples), predictions, [confidence],
+                                                      model.categories)
     row = summary.iloc[0]
     return {
         "images": len(samples), "true": int(row["true objects"]), "predicted": int(row["predicted objects"]),

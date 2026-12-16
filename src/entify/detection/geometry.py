@@ -13,6 +13,7 @@ def intersection_areas(box, boxes):
     return widths * heights
 
 
+# Intersection over union
 def iou(box, boxes):
     intersection = intersection_areas(box, boxes)
     return intersection / np.maximum(areas(box)[0] + areas(boxes) - intersection, 1e-9)

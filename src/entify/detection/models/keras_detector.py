@@ -1,6 +1,8 @@
 import numpy as np
 
-from .base import Detections, EntityModel, resize
+from entify.images import resize
+
+from .base import Detections, EntityModel
 from .nms import SelectedClassesNMS
 
 
@@ -34,6 +36,7 @@ class KerasDetector(EntityModel):
     def detect(self, image):
         height, width = image.shape[:2]
         input_height, input_width = self.input_size
+        # Resized here because KerasHub's preprocessor would center-crop the input to a square.
         output = self.task.predict(resize(image, self.input_size)[None], verbose=0)
 
         count = int(output["num_detections"][0])

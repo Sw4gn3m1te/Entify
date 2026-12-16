@@ -10,7 +10,7 @@ from fastapi.concurrency import run_in_threadpool
 from entify.classification.frames import frame_from
 from entify.classification.inference.recognize import Recognizer
 from entify.classification.labels import folder_name, read_label_csv
-from entify.classification.mask import DEFAULT_MASK, load_mask, page_mask
+from entify.classification.mask import DEFAULT_MASK, Mask, page_mask
 from entify.images import get_image_paths
 from entify.storage import DATA_DIR
 from entify.web import page_app, read_body, serve_phone_page
@@ -68,6 +68,23 @@ class Detector:
         label = self.labels.get(best["label"].casefold())
         return {"label": label or best["label"], "score": best["score"],
                 "sure": bool(label and best["score"] >= self.confidence)}
+
+    @classmethod
+    def load(cls, labels, mask, model_dir, confidence):
+        """A Detector for the model; raises ValueError without labels, IdentifyError for an unusable model."""
+        if not labels:
+            raise ValueError("detecting needs the labels to detect, give them with --labels")
+        from entify.classification.inference.identify import Identifier
+
+        identifier = Identifier(model_dir)
+        listed = {label.casefold() for label in labels}
+        unlisted = sum(label.casefold() not in listed for label in identifier.labels)
+        print(f"Detecting with model {model_dir} (probability {confidence:.0%}+)"
+              + (f", {unlisted} of its labels are not in the labels file and never detected" if unlisted else ""))
+        if identifier.mask.name != mask.name:
+            print(f"Note: the model was trained with mask {identifier.mask.name}, the page shows mask {mask.name}; "
+                  "the model crops the frame with its own mask")
+        return cls(Recognizer([identifier]), labels, mask.nothing, confidence)
 
 
 class PhotoStore:
@@ -141,25 +158,6 @@ def create_app(store, labels, tags, samples, mask, detector):
     return app
 
 
-def load_detector(labels, mask, model_dir, confidence):
-    """A Detector for the model, or None without one; raises ValueError without labels, IdentifyError for an
-    unusable model."""
-    if not model_dir:
-        return None
-    if not labels:
-        raise ValueError("detecting needs the labels to detect, give them with --labels")
-    from entify.classification.inference.identify import Identifier
-
-    identifier = Identifier(model_dir)
-    listed = {label.casefold() for label in labels}
-    unlisted = sum(label.casefold() not in listed for label in identifier.labels)
-    print(f"Detecting with model {model_dir} (probability {confidence:.0%}+)"
-          + (f", {unlisted} of its labels are not in the labels file and never detected" if unlisted else ""))
-    if identifier.mask.name != mask.name:
-        print(f"Note: the model was trained with mask {identifier.mask.name}, the page shows mask {mask.name}; "
-              "the model crops the frame with its own mask")
-    return Detector(Recognizer([identifier]), labels, mask.nothing, confidence)
-
 
 def read_file(kind, path, load, *args):
     """load(path, *args), its errors naming the file."""
@@ -172,7 +170,7 @@ def read_file(kind, path, load, *args):
 def run_collect(host, port, out, labels_file=None, tags_file=None, samples=5, mask_name=None, model_dir=None,
                 confidence=0.85, cert_file=None, key_file=None):
     """Serves the photo page; raises ValueError for an unusable mask, tags or labels file."""
-    mask = load_mask(mask_name or DEFAULT_MASK)
+    mask = Mask.load(mask_name or DEFAULT_MASK)
     tags = read_file("tags file", tags_file, load_tags) if tags_file else {}
     labels = read_file("labels file", labels_file, load_labels, mask.split) if labels_file else []
     if labels:
@@ -180,7 +178,7 @@ def run_collect(host, port, out, labels_file=None, tags_file=None, samples=5, ma
     else:
         print("No labels file, labels can only be typed in")
     store = PhotoStore(out, tags, mask.split)
-    detector = load_detector(labels, mask, model_dir, confidence)
+    detector = Detector.load(labels, mask, model_dir, confidence) if model_dir else None
     print(f"Mask {mask.name}; photos are saved to {store.out}")
     app = create_app(store, labels, tags, samples, mask, detector)
     serve_phone_page(app, "collect", host, port, cert_file, key_file)

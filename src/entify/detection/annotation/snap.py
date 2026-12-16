@@ -3,10 +3,10 @@ import threading
 from collections import OrderedDict
 
 import numpy as np
-from PIL import Image
 
 from entify.detection.models.base import letterbox
 from entify.detection.models.loading import silenced_stderr
+from entify.images import resize
 
 SAM_PRESET = "sam_base_sa1b"
 SAM_SIZE = 1024
@@ -127,7 +127,7 @@ class BoxSnapper:
         )
         output = self.backbone.mask_decoder(image_embeddings=keras.ops.convert_to_tensor(embedding), **prompt)
         logits = np.asarray(output["masks"])[0, 0].astype(np.float32)
-        logits = np.asarray(Image.fromarray(logits).resize((SAM_SIZE, SAM_SIZE), Image.BILINEAR))
+        logits = resize(logits, (SAM_SIZE, SAM_SIZE))
         rows, columns = np.nonzero(logits > 0)
         if not len(rows):
             return list(map(float, box))

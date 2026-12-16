@@ -18,7 +18,7 @@ from entify import __version__
 from entify.cli.common import fraction, non_negative_int, positive
 from entify.cli.detection import DEFAULT_THRESHOLDS, add_model_options
 from entify.detection.geometry import iou
-from entify.detection.inference.pipeline import object_finder, progress
+from entify.detection.inference.pipeline import get_progress_bar, make_find_function
 from entify.detection.models import DEFAULT_MODEL, ModelError, load_model
 from entify.formats.coco import box_from_bbox
 from entify.images import load_image
@@ -86,7 +86,7 @@ def holdout_dataset(args, excluded):
     images_by_id = {image["id"]: image for image in coco["images"]}
     images = [images_by_id[i] for i in picked]
     print(f"Downloading missing images to {out_dir}")
-    for image in progress(images):
+    for image in get_progress_bar(images):
         target = out_dir.joinpath("images", image["file_name"])
         if not target.exists():
             coco_files.download(image["coco_url"], target)
@@ -142,10 +142,10 @@ def score_model(spec, args, dataset, truth):
     if args.category not in model.categories:
         raise SystemExit(f"compare_models: model {spec} has no category {args.category!r}")
     label = model.categories.index(args.category)
-    find = object_finder(model, args.tile, args.overlap, args.sharpen)
+    find = make_find_function(model, args.tile, args.overlap, args.sharpen)
     started = time.perf_counter()
     per_image = {}
-    for name in progress(list(truth)):
+    for name in get_progress_bar(list(truth)):
         detections = find(load_image(dataset.joinpath("images", name))).only(label)
         per_image[name] = (detections.scores, match(detections.boxes, detections.scores, truth[name], args.iou))
     seconds = time.perf_counter() - started

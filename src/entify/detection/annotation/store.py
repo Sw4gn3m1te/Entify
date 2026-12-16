@@ -7,13 +7,11 @@ from entify.formats.coco import CocoCategories, bbox_from_box, box_from_bbox, ca
 ANNOTATIONS_FILE = "annotations.json"
 
 
-class CheckStore:
-    """Checked images and their objects, saved as a COCO annotation file.
+class CheckedImages:
+    """Checked images and their objects as a COCO file, file_name absolute so compare and tune find the images.
 
-    Images use absolute paths as file_name, so `entify compare CHECK_DIR` and `entify tune CHECK_DIR` can find
-    them. Extra fields: images have "entify_complete" (every object in the image was checked) and "entify_checked" (the
-    categories whose objects were all checked, from `entify check -s`), annotations have "entify_source" (model,
-    adjusted, manual or snapped).
+    Extra fields: images "entify_complete" (all objects checked), "entify_checked" (fully checked categories, from
+    check -s); annotations "entify_source" (model, adjusted, manual or snapped).
     """
 
     def __init__(self, folder, categories, model_name):
@@ -26,23 +24,25 @@ class CheckStore:
 
     def load(self, categories):
         coco = json.loads(self.path.read_text(encoding="utf-8"))
-        names = category_names(coco)
         self.categories = CocoCategories.from_coco(coco)
         self.categories.add(categories)
-        by_image = {image["id"]: image for image in coco["images"]}
-        for image in coco["images"]:
-            self.images[image["file_name"]] = {
-                "width": image["width"], "height": image["height"],
-                "complete": image.get("entify_complete", False), "checked": image.get("entify_checked", []),
-                "objects": [],
-            }
+        names = category_names(coco)
+        objects = {image["id"]: [] for image in coco["images"]}
         for annotation in coco["annotations"]:
-            self.images[by_image[annotation["image_id"]]["file_name"]]["objects"].append({
+            objects[annotation["image_id"]].append({
                 "box": box_from_bbox(annotation["bbox"]),
                 "category": names[annotation["category_id"]],
                 "source": annotation.get("entify_source", "manual"),
                 "score": annotation.get("score"),
             })
+        self.images = {
+            image["file_name"]: {
+                "width": image["width"], "height": image["height"],
+                "complete": image.get("entify_complete", False), "checked": image.get("entify_checked", []),
+                "objects": objects[image["id"]],
+            }
+            for image in coco["images"]
+        }
 
     def get(self, image_path):
         return self.images.get(str(Path(image_path).resolve()))

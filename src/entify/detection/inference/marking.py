@@ -30,14 +30,14 @@ def mark_object(target, box, mask=None):
         target[y1:y1 + mask.shape[0], x1:x1 + mask.shape[1]] |= mask[:height - y1, :width - x1]
 
 
-def object_masks(detections, shape):
+def get_object_masks(detections, shape):
     for box, mask in zip(detections.boxes, detections.masks):
         full = np.zeros(shape[:2], dtype=bool)
         mark_object(full, box, mask)
         yield full
 
 
-def dim(image, groups, factor=DIM_FACTOR):
+def dim_background(image, groups, factor=DIM_FACTOR):
     inside = np.zeros(image.shape[:2], dtype=bool)
     for _, detections in groups:
         masks = detections.masks if detections.masks is not None else [None] * len(detections.boxes)
@@ -53,52 +53,46 @@ def paint_masks(image, groups, colors, thickness):
         if detections.masks is None:
             continue
         color = np.array(to_rgb(colors[category])) * 255
-        for mask in object_masks(detections, image.shape):
+        for mask in get_object_masks(detections, image.shape):
             outline = mask & ~ndimage.binary_erosion(mask, iterations=thickness)
             painted[mask] = (1 - MASK_ALPHA) * painted[mask] + MASK_ALPHA * color
             painted[outline] = color
     return painted.astype(np.uint8)
 
 
-def overlap_area(rect, rects):
-    return float(intersection_areas(rect, rects).sum())
-
-
-def candidate_positions(box, width, height, snug):
+def get_candidate_label_positions(box, width, height, snug):
     x1, y1, x2, y2 = box
     adjacent = [
         (x1, y1 - height + snug), (x1, y2 - snug), (x2 - width, y1 - height + snug), (x2 - width, y2 - snug),
         (x1 - width + snug, y1), (x2 - snug, y1), (x1, y1), (x1, y2 - height),
     ]
     displaced = [
-        position
-        for step in (1, 2, 3)
-        for position in (
-            (x1, y1 - height * (step + 1)), (x1, y2 + height * step),
-            (x1 - width * step, y1 - height), (x2 + width * (step - 1), y1 - height),
-            (x1 - width * step, y2), (x2 + width * (step - 1), y2),
-        )
+        pos for step in (1, 2, 3)
+        for pos in [(x1, y1 - height * (step + 1)), (x1, y2 + height * step)]
+        + [(x, y) for y in (y1 - height, y2) for x in (x1 - width * step, x2 + width * (step - 1))]
     ]
     return adjacent + displaced
 
 
-def gap_line(rect, box):
-    def facing(a1, a2, b1, b2):
+def compute_label_box_line(rect, box):
+    line = []
+    for a1, a2, b1, b2 in ((rect[0], rect[2], box[0], box[2]), (rect[1], rect[3], box[1], box[3])):
         if a2 < b1:
-            return a2, b1
-        if b2 < a1:
-            return a1, b2
-        middle = (max(a1, b1) + min(a2, b2)) / 2
-        return middle, middle
-
-    return facing(rect[0], rect[2], box[0], box[2]), facing(rect[1], rect[3], box[1], box[3])
+            line.append((a2, b1))
+        elif b2 < a1:
+            line.append((a1, b2))
+        else:
+            middle = (max(a1, b1) + min(a2, b2)) / 2
+            line.append((middle, middle))
+    return line
 
 
 def place_label(box, size, image_size, placed_labels, other_boxes, snug):
     width, height = size
     image_width, image_height = image_size
+    overlap_area = lambda rect, rects: float(intersection_areas(rect, rects).sum())
     best, best_cost = None, None
-    for x, y in candidate_positions(box, width, height, snug):
+    for x, y in get_candidate_label_positions(box, width, height, snug):
         x = min(max(x, 0), image_width - width)
         y = min(max(y, 0), image_height - height)
         rect = (x, y, x + width, y + height)
@@ -134,7 +128,7 @@ class Canvas:
         return artist, (extent.width / self.scale + 2 * pad, extent.height / self.scale + 2 * pad), pad
 
 
-def points(pixels):
+def px_to_pt(pixels):
     return pixels * 72 / DPI
 
 
@@ -142,7 +136,7 @@ def label_fontsize(boxes, image_width):
     median_height = np.median(boxes[:, 3] - boxes[:, 1]) if len(boxes) else image_width
     minimum = min(max(image_width / 60, 8), 12)
     pixels = min(max(0.4 * median_height, minimum), max(minimum, image_width / 60))
-    return points(max(pixels / 2, 6))
+    return px_to_pt(max(pixels / 2, 6))
 
 
 def draw_boxes(canvas, groups, colors, line_pixels):
@@ -151,13 +145,13 @@ def draw_boxes(canvas, groups, colors, line_pixels):
         if detections.masks is None:
             for x1, y1, x2, y2 in detections.boxes:
                 canvas.axes.add_patch(Rectangle((x1, y1), x2 - x1, y2 - y1, fill=False, edgecolor=colors[category],
-                                                linewidth=points(line_pixels)))
+                                                linewidth=px_to_pt(line_pixels)))
 
 
 def draw_legend(canvas, groups, colors):
     """The count of each category in the top left corner. Returns the rectangles it covers."""
     x, y = canvas.width * 0.01, canvas.height * 0.01
-    fontsize = points(max(8.0, canvas.width / 115))  # 1/115 of the image width, at least 8 px
+    fontsize = px_to_pt(max(8.0, canvas.width / 115))  # 1/115 of the image width, at least 8 px
     occupied = []
     for category, detections in groups:
         artist, (width, height), pad = canvas.label(f"{category}: {len(detections.labels)}", colors[category], fontsize)
@@ -180,16 +174,16 @@ def draw_labels(canvas, groups, colors, occupied, show_category, show_confidence
         rect = place_label(box, size, (canvas.width, canvas.height), occupied, others, line_pixels / 2)
         artist.set_position((rect[0] + pad, rect[1] + pad))
         occupied.append(rect)
-        xs, ys = gap_line(rect, box)
+        xs, ys = compute_label_box_line(rect, box)
         if np.hypot(xs[1] - xs[0], ys[1] - ys[0]) > line_pixels:
-            canvas.axes.plot(xs, ys, color=colors[category], linewidth=points(line_pixels / 2))
+            canvas.axes.plot(xs, ys, color=colors[category], linewidth=px_to_pt(line_pixels / 2))
 
 
-def render(image, groups, show_confidence=False, dim_rest=False):
+def render_marked_image(image, groups, show_confidence=False, dim_rest=False):
     colors = dict(zip((category for category, _ in groups), COLORS * (len(groups) // len(COLORS) + 1)))
     line_pixels = max(1.4, image.shape[1] / 576)  # 1/576 of the image width, at least 1.4 px
     if dim_rest:
-        image = dim(image, groups)
+        image = dim_background(image, groups)
     canvas = Canvas(paint_masks(image, groups, colors, max(1, round(line_pixels))))
     draw_boxes(canvas, groups, colors, line_pixels)
     occupied = draw_legend(canvas, groups, colors)

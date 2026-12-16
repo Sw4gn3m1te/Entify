@@ -98,11 +98,11 @@ def resolve_categories(spec, labels_file, settings):
     return labels
 
 
-def is_plain_model(path):
+def is_keras_network(path):
     return path.suffix.lower() in (".keras", ".h5") or path.joinpath("saved_model.pb").is_file()
 
 
-def load_plain(path, settings):
+def load_keras_network(path, settings):
     import keras
 
     if path.suffix.lower() in (".keras", ".h5"):
@@ -111,6 +111,7 @@ def load_plain(path, settings):
         return network, lambda x: network.predict(x, verbose=0), input_shape
     layer = keras.layers.TFSMLayer(str(path), call_endpoint=settings.get("endpoint", "serving_default"))
 
+    # The segmenter's predict(x) for a SavedModel, its endpoint returns a dict of outputs, so take the first.
     def predict(x):
         output = layer(x)
         return next(iter(output.values())) if isinstance(output, dict) else output
@@ -137,12 +138,12 @@ def build_model(spec, source, settings, categories, confidence, overlap, min_are
     from .keras_segmenter import KerasSegmenter
 
     path = Path(source)
-    if not is_plain_model(path):
-        return model_from_task(spec, load_task(spec, source), categories, confidence, overlap, min_area)
-    network, predict, input_shape = load_plain(path, settings)
+    if not is_keras_network(path):
+        return build_model_from_task(spec, load_task(spec, source), categories, confidence, overlap, min_area)
+    network, predict, input_shape = load_keras_network(path, settings)
     if isinstance(network, (keras_hub.models.ObjectDetector, keras_hub.models.ImageSegmenter)):
-        return model_from_task(spec, network, categories, confidence, overlap, min_area)
-    # Any other plain model is a segmentation network described by the settings file.
+        return build_model_from_task(spec, network, categories, confidence, overlap, min_area)
+    # Any other Keras network is a segmentation network described by the settings file.
     if settings.get("kind", "masks") != "masks":
         raise ModelError("plain Keras models must be segmentation models; save detectors as KerasHub presets")
     input_size = settings.get("input_size") or input_shape[1:3]
@@ -156,7 +157,7 @@ def build_model(spec, source, settings, categories, confidence, overlap, min_are
     )
 
 
-def model_from_task(spec, task, categories, confidence, overlap, min_area):
+def build_model_from_task(spec, task, categories, confidence, overlap, min_area):
     import keras_hub
 
     from .keras_detector import KerasDetector

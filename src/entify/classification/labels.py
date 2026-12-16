@@ -71,21 +71,21 @@ class LabelledImages:
     empty: list = field(default_factory=list)
     unlisted: list = field(default_factory=list)
 
-
-def labelled_images(labels, folder, split=""):
-    """The images in one subfolder per label (names compared case-insensitively); labels without images and
-    folders without a label are listed."""
-    folder = Path(folder)
-    if not folder.is_dir():
-        raise ValueError(f"{folder} is not a folder")
-    subfolders = {path.name.casefold(): path for path in folder.iterdir() if path.is_dir()}
-    found = LabelledImages(labels, folder)
-    for class_index, label in enumerate(labels):
-        label_folder = subfolders.pop(folder_name(label, split).casefold(), None)
-        paths = get_image_paths(label_folder) if label_folder else []
-        if not paths:
-            found.empty.append(label)
-        found.paths += paths
-        found.classes += [class_index] * len(paths)
-    found.unlisted = sorted(path.name for path in subfolders.values())
-    return found
+    @classmethod
+    def from_folder(cls, labels, folder, split=""):
+        """The images in one subfolder per label (names compared case-insensitively); labels without images and
+        folders without a label are listed."""
+        folder = Path(folder)
+        if not folder.is_dir():
+            raise ValueError(f"{folder} is not a folder")
+        subfolders = {path.name.casefold(): path for path in folder.iterdir() if path.is_dir()}
+        found = cls(labels, folder)
+        for class_index, label in enumerate(labels):
+            label_folder = subfolders.pop(folder_name(label, split).casefold(), None)
+            paths = get_image_paths(label_folder) if label_folder else []
+            if not paths:
+                found.empty.append(label)
+            found.paths += paths
+            found.classes += [class_index] * len(paths)
+        found.unlisted = sorted(path.name for path in subfolders.values())
+        return found

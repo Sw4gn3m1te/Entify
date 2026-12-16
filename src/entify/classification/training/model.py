@@ -40,17 +40,13 @@ class SameConv(nn.Conv2d):
         return super().forward(x)
 
 
-def norm(channels):
-    return nn.BatchNorm2d(channels, eps=BN_EPS)
-
-
 class DepthwiseSeparable(nn.Module):
     def __init__(self, channels, out_channels, kernel, stride):
         super().__init__()
         self.conv_dw = SameConv(channels, channels, kernel, stride, groups=channels)
-        self.bn1 = norm(channels)
+        self.bn1 = nn.BatchNorm2d(channels, eps=BN_EPS)
         self.conv_pw = SameConv(channels, out_channels, 1)
-        self.bn2 = norm(out_channels)
+        self.bn2 = nn.BatchNorm2d(out_channels, eps=BN_EPS)
         self.skip = stride == 1 and channels == out_channels
 
     def forward(self, x):
@@ -64,11 +60,11 @@ class InvertedResidual(nn.Module):
         super().__init__()
         hidden = channels * expansion
         self.conv_pw = SameConv(channels, hidden, 1)
-        self.bn1 = norm(hidden)
+        self.bn1 = nn.BatchNorm2d(hidden, eps=BN_EPS)
         self.conv_dw = SameConv(hidden, hidden, kernel, stride, groups=hidden)
-        self.bn2 = norm(hidden)
+        self.bn2 = nn.BatchNorm2d(hidden, eps=BN_EPS)
         self.conv_pwl = SameConv(hidden, out_channels, 1)
-        self.bn3 = norm(out_channels)
+        self.bn3 = nn.BatchNorm2d(out_channels, eps=BN_EPS)
         self.skip = stride == 1 and channels == out_channels
 
     def forward(self, x):
@@ -82,7 +78,7 @@ class EfficientNetLite0(nn.Module):
     def __init__(self):
         super().__init__()
         self.conv_stem = SameConv(3, STEM_CHANNELS, 3, 2)
-        self.bn1 = norm(STEM_CHANNELS)
+        self.bn1 = nn.BatchNorm2d(STEM_CHANNELS, eps=BN_EPS)
         channels = STEM_CHANNELS
         stages = []
         for repeats, kernel, stride, expansion, out_channels in LITE0_STAGES:
@@ -97,7 +93,7 @@ class EfficientNetLite0(nn.Module):
             stages.append(nn.Sequential(*blocks))
         self.blocks = nn.Sequential(*stages)
         self.conv_head = SameConv(channels, FEATURES, 1)
-        self.bn2 = norm(FEATURES)
+        self.bn2 = nn.BatchNorm2d(FEATURES, eps=BN_EPS)
 
     def forward(self, x):
         x = F.relu6(self.bn1(self.conv_stem(x)))
@@ -135,12 +131,12 @@ class Classifier(nn.Module):
         with torch.no_grad():
             self.head.copy_(F.normalize(embeddings, dim=1))
 
-    def backbone_parameters(self, from_stage):
+    def get_backbone_parameters(self, from_stage):
         modules = [self.backbone.blocks[index] for index in range(from_stage, len(self.backbone.blocks))]
         modules += [self.backbone.conv_head, self.backbone.bn2]
         return [parameter for module in modules for parameter in module.parameters()]
 
-    def head_parameters(self):
+    def get_head_parameters(self):
         return [*self.neck.parameters(), self.head]
 
 
@@ -170,7 +166,7 @@ def read_base_weights(checkpoint):
     return {key: value for key, value in state.items() if key not in ("head", "mean", "std")}
 
 
-def load_base(model, checkpoint):
+def load_base_weights(model, checkpoint):
     """Loads a base model's weights; without an embedding neck the neck starts fresh. Returns whether it had one."""
     try:
         missing, unexpected = model.load_state_dict(read_base_weights(checkpoint), strict=False)

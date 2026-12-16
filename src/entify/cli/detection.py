@@ -1,7 +1,7 @@
 import argparse
 from pathlib import Path
 
-from entify.detection.inference.pipeline import object_finder, predict_dataset, process_images
+from entify.detection.inference.pipeline import make_find_function, predict_dataset, process_images
 from entify.detection.models import DEFAULT_MODEL, ModelError, load_model
 
 from .common import exits_on, fraction, non_negative, non_negative_int, port, positive, require_image_paths
@@ -29,9 +29,9 @@ def open_model(args, confidence):
     return model
 
 
-def finder(args, model):
+def make_find_function_from_args(args, model):
     """find(image) of the model with the --tile, --overlap and --sharpen options."""
-    return object_finder(model, args.tile, args.overlap, args.sharpen)
+    return make_find_function(model, args.tile, args.overlap, args.sharpen)
 
 
 def check_categories(model, names):
@@ -52,19 +52,18 @@ def save_csv(counts, path):
 
 
 def count(args):
-    from entify.detection.inference.counting import totals
-
     paths = require_image_paths(args)
     model = open_model(args, args.confidence)
-    counts = process_images(finder(args, model), paths, model.categories,
+    counts = process_images(make_find_function_from_args(args, model), paths, model.categories,
                             lambda path, image, detections: f"{len(detections.labels)} objects")
     print()
-    print(totals(counts).to_string() if not counts.empty else "No objects detected.")
+    totals = counts.groupby("category")["count"].sum().sort_values(ascending=False)
+    print(totals.to_string() if not counts.empty else "No objects detected.")
     save_csv(counts, args.csv)
 
 
 def mark(args):
-    from entify.detection.inference.marking import render, save_figure
+    from entify.detection.inference.marking import render_marked_image, save_figure
 
     paths = require_image_paths(args)
     model = open_model(args, args.confidence)
@@ -79,11 +78,11 @@ def mark(args):
         if all_sorts:
             groups = [(sort, selected) for sort, selected in groups if len(selected.labels)]
         target = args.out.joinpath(f"{path.stem}_{suffix}.jpg")
-        save_figure(render(image, groups, args.print_confidence, args.dim), target)
+        save_figure(render_marked_image(image, groups, args.print_confidence, args.dim), target)
         found = ", ".join(f"{len(selected.labels)} {sort}" for sort, selected in groups) or "nothing found"
         return f"{found} -> {target}"
 
-    counts = process_images(finder(args, model), paths, model.categories, save_marked)
+    counts = process_images(make_find_function_from_args(args, model), paths, model.categories, save_marked)
     save_csv(counts, args.csv)
 
 
@@ -93,10 +92,11 @@ def compare(args):
     truth, files = comparison.load_ground_truth(args.path.joinpath("annotations.json"))
     thresholds = sorted(set(args.thresholds))
     model = open_model(args, thresholds[0])
-    predictions = predict_dataset(finder(args, model), args.path, files, thresholds)
+    predictions = predict_dataset(make_find_function_from_args(args, model), args.path, files, thresholds)
 
-    summary, by_category, true, predicted = comparison.compare(truth, predictions, thresholds, model.categories)
-    best = comparison.best_threshold(summary)
+    summary, by_category, true, predicted = comparison.compute_count_comparison(truth, predictions, thresholds,
+                                                                                model.categories)
+    best = comparison.get_best_threshold(summary)
     args.out.mkdir(parents=True, exist_ok=True)
     summary.to_csv(args.out.joinpath("summary.csv"), index=False)
     by_category.to_csv(args.out.joinpath("errors_by_category.csv"), index=False)
@@ -104,9 +104,9 @@ def compare(args):
     comparison.plot_predicted_vs_true(true, predicted[best], best, args.out.joinpath("predicted_vs_true.png"))
 
     print()
-    print(comparison.summary_table(summary).to_string(index=False))
+    print(comparison.get_rounded_summary(summary).to_string(index=False))
     print(f"\nLowest counting error at threshold {best:.2f}. Largest errors there:")
-    print(comparison.worst_categories(by_category, best).to_string(index=False))
+    print(comparison.get_worst_categories(by_category, best).to_string(index=False))
     print(f"\nResults written to {args.out}")
 
 
@@ -118,8 +118,9 @@ def check(args):
     scope = None if not args.sort or ALL_SORTS in args.sort else list(dict.fromkeys(args.sort))
     if scope:
         check_categories(model, scope)
-    out = args.out or DEFAULT_CHECK_DIR / (args.path.stem if args.path.is_file() else args.path.resolve().name)
-    run_check(paths, model, finder(args, model), out, args.port, not args.no_browser, args.verbose, scope)
+    out = args.out or DEFAULT_CHECK_DIR.joinpath(args.path.stem if args.path.is_file() else args.path.resolve().name)
+    find = make_find_function_from_args(args, model)
+    run_check(paths, model, find, out, args.port, not args.no_browser, args.verbose, scope)
 
 
 def tune(args):
@@ -137,7 +138,7 @@ def tune(args):
     with exits_on(ValueError):
         _, report = fine_tune(
             model, args.path, checked, settings, lambda path: model_from(args, path, args.confidence),
-            lambda tuned: finder(args, tuned), args.out,
+            lambda tuned: make_find_function_from_args(args, tuned), args.out,
         )
     print("\n" + report)
 

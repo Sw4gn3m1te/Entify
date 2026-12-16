@@ -1,20 +1,19 @@
 import json
-from dataclasses import asdict, dataclass, fields, replace
+from dataclasses import asdict, dataclass, replace
 from pathlib import Path
 
 import torch
 
-from entify.classification.labels import is_cropped, labelled_images, read_label_csv
-from entify.classification.mask import DEFAULT_MASK, Mask, load_mask, mask_to_dict, stored_mask
+from entify.classification.labels import LabelledImages, is_cropped, read_label_csv
+from entify.classification.mask import DEFAULT_MASK, Mask
 from entify.storage import MODELS_DIR, get_next_numbered_dir
 
 from .augment import ImageAugmenter
-from .export import export_model, measure_files
-from .settings import Effects, TrainSettings, settings_from_dict
+from .export import export_model, get_onnx_file_stats
+from .settings import TrainingSettings
 from .train import Checkpoint, ClassSampler, image_tensors, pick_device, read_training_state, train
 
 MIN_INT8_AGREEMENT = 0.98
-EFFECT_NAMES = {item.name for item in fields(Effects)}
 
 
 def listing(names, limit=10):
@@ -28,14 +27,14 @@ def training_images(labels_file, training_dir, skip_no_data, split):
         labels = read_label_csv(labels_file, split)
     except ValueError as error:
         raise ValueError(f"{labels_file}: {error}") from error
-    data = labelled_images(labels, training_dir, split)
+    data = LabelledImages.from_folder(labels, training_dir, split)
     if data.empty and not skip_no_data:
         raise ValueError(f"no images in {training_dir} for {len(data.empty)} of the labels: {listing(data.empty)} "
                          "(add images, or leave them out with --skip-no-data)")
     if data.empty:
         print(f"Left out, no images: {listing(data.empty)}")
         skipped = data.empty
-        data = labelled_images([label for label in labels if label not in skipped], training_dir, split)
+        data = LabelledImages.from_folder([label for label in labels if label not in skipped], training_dir, split)
         data.empty = skipped
     if not data.paths:
         raise ValueError(f"no images for any label in {training_dir}")
@@ -47,32 +46,20 @@ def warn_unlisted(data, folder):
         print(f"Ignored, not in the labels: {listing(data.unlisted)} (folders in {folder})")
 
 
-def with_options(settings, options):
-    """settings with the given options (TrainSettings and Effects fields by name) changed."""
-    effects = replace(settings.effects, **{key: value for key, value in options.items() if key in EFFECT_NAMES})
-    return replace(settings, effects=effects,
-                   **{key: value for key, value in options.items() if key not in EFFECT_NAMES})
-
-
-def flat(settings):
-    values = asdict(settings)
-    return {**values.pop("effects"), **values}
-
-
 def run_identity(settings, mask, data, base):
     """What a run was started from, saved with its training state."""
-    return {"settings": asdict(settings), "mask": mask_to_dict(mask), "labels": list(data.labels),
+    return {"settings": asdict(settings), "mask": mask.to_dict(), "labels": list(data.labels),
             "images": [Path(path).relative_to(data.folder).as_posix() for path in data.paths],
             "base": str(Path(base).resolve())}
 
 
 @dataclass
-class Start:
+class TrainingRunSetup:
     """What --in names: a base model for a new run, or the training state (resume) of a run to continue."""
     path: Path
     base: Path
     mask: Mask
-    settings: TrainSettings
+    settings: TrainingSettings
     resume: dict | None = None
 
     @classmethod
@@ -83,19 +70,19 @@ class Start:
 
     @classmethod
     def new(cls, path, options, mask_name):
-        mask = load_mask(mask_name or DEFAULT_MASK)
-        settings = with_options(TrainSettings(height=mask.size[0], width=mask.size[1]), options)
+        mask = Mask.load(mask_name or DEFAULT_MASK)
+        settings = TrainingSettings(height=mask.size[0], width=mask.size[1]).with_options(options)
         return cls(path, path, mask, settings)
 
     @classmethod
     def continued(cls, path, resume, options, mask_name):
         """The run of a training state with its settings and mask; of the options only device is used."""
         identity = resume["identity"]
-        mask = stored_mask(identity.get("mask"))
-        settings = settings_from_dict(identity["settings"])
+        mask = Mask.from_stored(identity.get("mask"))
+        settings = TrainingSettings.from_dict(identity["settings"])
         if options.get("device"):
             settings = replace(settings, device=options["device"])
-        stored = flat(settings)
+        stored = settings.to_flat_dict()
         ignored = [f"{key.replace('_', '-')} {value} (the run's: {stored[key]})" for key, value in options.items()
                    if key != "device" and stored.get(key) != value]
         if mask_name and mask_name != mask.name:
@@ -119,13 +106,13 @@ class Start:
 def learn(labels_file, training_dir, start, options=None, mask_name=None, test_dir=None, skip_no_data=False,
           out_dir=None, metrics_file="metrics.json", report_file="report.md"):
     """Trains a classifier. start is a base model file or the checkpoint.pt of a run to continue; options are
-    TrainSettings and Effects fields by name, used for new runs."""
-    start = Start.open(start, options or {}, mask_name)
-    settings, mask = start.settings, start.mask
+    TrainingSettings and Effects fields by name, used for new runs."""
+    setup = TrainingRunSetup.open(start, options or {}, mask_name)
+    settings, mask = setup.settings, setup.mask
     data = training_images(labels_file, training_dir, skip_no_data, mask.split)
-    start.check_data(data)
+    setup.check_data(data)
     warn_unlisted(data, training_dir)
-    test_data = labelled_images(data.labels, test_dir, mask.split) if test_dir else None
+    test_data = LabelledImages.from_folder(data.labels, test_dir, mask.split) if test_dir else None
     if test_data:
         warn_unlisted(test_data, test_dir)
         if not test_data.paths:
@@ -137,11 +124,11 @@ def learn(labels_file, training_dir, start, options=None, mask_name=None, test_d
     test = (image_tensors(test_data.paths, *size, mask), torch.tensor(test_data.classes)) if test_data else None
 
     if not out_dir:
-        out_dir = start.path.parent if start.resume else get_next_numbered_dir(MODELS_DIR, "classifier_")
+        out_dir = setup.path.parent if setup.resume else get_next_numbered_dir(MODELS_DIR, "classifier_")
     out_dir = Path(out_dir)
-    checkpoint = Checkpoint(out_dir, run_identity(settings, mask, data, start.base))
+    checkpoint = Checkpoint(out_dir, run_identity(settings, mask, data, setup.base))
     print(f"Writing to {out_dir} with mask {mask.name}; if the run stops, continue it with --in {checkpoint.path}")
-    model, training = train(augmenter, sampler, test, settings, start.base, device, checkpoint, start.resume)
+    model, training = train(augmenter, sampler, test, settings, setup.base, device, checkpoint, setup.resume)
 
     paths, parity = export_model(model, augmenter, sampler, data.labels, settings, mask, out_dir)
     print(f"Export check on {parity['images']} training images with effects: fp32 ONNX vs PyTorch max logit "
@@ -150,13 +137,13 @@ def learn(labels_file, training_dir, start, options=None, mask_name=None, test_d
     if parity["int8_top1_agreement"] < MIN_INT8_AGREEMENT:
         print(f"WARNING: the int8 model agrees with the fp32 model on only "
               f"{parity['int8_top1_agreement']:.1%} of the images (below {MIN_INT8_AGREEMENT:.0%})")
-    files = measure_files(paths, *size)
+    files = get_onnx_file_stats(paths, *size)
     sources = {"labels": str(labels_file), "training_data": str(training_dir),
-               "test_data": str(test_dir) if test_dir else None, "base": str(start.base), "mask": mask.name}
+               "test_data": str(test_dir) if test_dir else None, "base": str(setup.base), "mask": mask.name}
     out_dir.joinpath(metrics_file).write_text(json.dumps(
         {"data": sources, "training": training, "files": files, "export_check": parity}, indent=1), encoding="utf-8")
-    out_dir.joinpath(report_file).write_text(report(data, test_data, sources, training, files, parity, mask, out_dir),
-                                             encoding="utf-8")
+    report = get_training_report_md(data, test_data, sources, training, files, parity, mask, out_dir)
+    out_dir.joinpath(report_file).write_text(report, encoding="utf-8")
     checkpoint.remove()
     return out_dir, files
 
@@ -175,7 +162,7 @@ def crop_text(mask):
     return f"the {mask.shape} overlay's bounding box plus {mask.margin:.0%} margin on each side"
 
 
-def report(data, test_data, sources, training, files, parity, mask, out_dir):
+def get_training_report_md(data, test_data, sources, training, files, parity, mask, out_dir):
     settings = training["settings"]
     effects = settings["effects"]
     cropped = sum(is_cropped(path) for path in data.paths)

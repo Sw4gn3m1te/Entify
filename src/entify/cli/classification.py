@@ -3,15 +3,15 @@ from pathlib import Path
 
 from entify.classification.collection.collect import DEFAULT_OUT as DEFAULT_PHOTOS_OUT
 from entify.classification.mask import DEFAULT_MASK, get_builtin_masks, parse_size
-from entify.classification.training.settings import TrainSettings
+from entify.classification.training.settings import TrainingSettings
 
 from .common import add_serve_options, bounded, check_certificate, display_path, exits_on, fraction, needs_extra, \
     non_negative, non_negative_int, positive, require_image_paths
 
 ROCM_HINT = " (for AMD GPUs on Windows see scripts/install_rocm_torch.ps1)"
 
-# Options of entify learn that set a TrainSettings or Effects field of the same name: type, metavar and help, in which
-# {default} is the field's default. A bool type is a flag.
+# Options of entify learn that set a TrainingSettings or Effects field of the same name: type, metavar and help, in
+# which {default} is the field's default. A bool type is a flag.
 SETTING_OPTIONS = {
     "batch": (positive, None, "batch size (default: {default})"),
     "views": (positive, None, "how often each training image is used per epoch on average, each time with other "
@@ -116,7 +116,7 @@ def add_options(parser, table, defaults):
 
 
 def add_parsers(commands):
-    defaults = TrainSettings()
+    defaults = TrainingSettings()
     learn_parser = commands.add_parser(
         "learn", help="train an image classifier from labelled images, one folder per label",
     )

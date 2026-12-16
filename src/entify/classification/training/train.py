@@ -11,7 +11,7 @@ from tqdm import tqdm
 
 from entify.classification.labels import fit_to_input, load_crop
 
-from .model import Classifier, load_base
+from .model import Classifier, load_base_weights
 
 EVAL_BATCH = 64
 WARMUP_SHARE = 0.05
@@ -123,7 +123,7 @@ def set_trainable(model, stage, from_stage):
     for parameter in model.backbone.parameters():
         parameter.requires_grad = False
     if stage == "tune":
-        for parameter in model.backbone_parameters(from_stage):
+        for parameter in model.get_backbone_parameters(from_stage):
             parameter.requires_grad = True
         for module in [*model.backbone.blocks[from_stage:], model.backbone.conv_head, model.backbone.bn2]:
             module.train()
@@ -178,9 +178,10 @@ def run_stage(model, augmenter, sampler, settings, stage, epochs, steps, test, g
     if first > epochs:
         return
     set_trainable(model, stage, settings.tune_from_stage)
-    groups = [{"params": model.head_parameters(), "lr": settings.head_lr if stage == "head" else settings.backbone_lr}]
+    head_lr = settings.head_lr if stage == "head" else settings.backbone_lr
+    groups = [{"params": model.get_head_parameters(), "lr": head_lr}]
     if stage == "tune":
-        groups.append({"params": model.backbone_parameters(settings.tune_from_stage), "lr": settings.backbone_lr})
+        groups.append({"params": model.get_backbone_parameters(settings.tune_from_stage), "lr": settings.backbone_lr})
     optimizer = torch.optim.AdamW(groups, weight_decay=settings.weight_decay)
     scheduler = schedule(optimizer, epochs * steps)
     scaler = torch.amp.GradScaler(device.type, enabled=device.type == "cuda")
@@ -235,7 +236,7 @@ def train(augmenter, sampler, test, settings, base, device, checkpoint, resume=N
         history, earlier_seconds = resume["history"], resume["seconds"]
         print(f"Continuing after {resume['stage']} epoch {resume['epoch']}")
     else:
-        if not load_base(model, base):
+        if not load_base_weights(model, base):
             print("The base model has no embedding neck, it starts fresh")
         model.to(device)
         set_prototypes(model, augmenter, sampler.image_classes, device)

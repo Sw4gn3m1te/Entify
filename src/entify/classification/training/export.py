@@ -11,7 +11,6 @@ from onnxruntime.quantization import CalibrationDataReader, QuantFormat, QuantTy
 from onnxruntime.quantization.shape_inference import quant_pre_process
 
 from entify import __version__
-from entify.classification.mask import mask_to_dict
 
 from .train import EVAL_BATCH, batches
 
@@ -21,15 +20,6 @@ CALIBRATION_SEED = 4242
 PARITY_IMAGES = 32
 LATENCY_RUNS = 50
 LATENCY_WARMUP = 5
-
-
-def export_onnx(model, path, height, width):
-    model = model.float().cpu().eval()
-    example = torch.rand(1, 3, height, width)
-    torch.onnx.export(
-        model, (example,), str(path), opset_version=OPSET, input_names=["image"], output_names=["logits"],
-        dynamic_axes={"image": {0: "batch"}, "logits": {0: "batch"}}, dynamo=False,
-    )
 
 
 class AugmentedCalibration(CalibrationDataReader):
@@ -48,7 +38,8 @@ class AugmentedCalibration(CalibrationDataReader):
         return None if image is None else {"image": image}
 
 
-def quantize(fp32_path, int8_path, calibration):
+# int8 makes the model about 4x smaller and faster on CPU, e.g. on a phone or laptop.
+def quantize_to_int8(fp32_path, int8_path, calibration):
     with tempfile.TemporaryDirectory(prefix="entify-quant-") as folder:
         prepared = Path(folder).joinpath("prepared.onnx")
         quant_pre_process(str(fp32_path), str(prepared))
@@ -58,7 +49,7 @@ def quantize(fp32_path, int8_path, calibration):
         )
 
 
-def onnx_session(path, threads=0):
+def get_onnx_session(path, threads=0):
     options = ort.SessionOptions()
     options.intra_op_num_threads = threads
     return ort.InferenceSession(str(path), options, providers=["CPUExecutionProvider"])
@@ -68,9 +59,9 @@ def run_logits(session, images):
     return np.concatenate([session.run(None, {"image": image[None]})[0] for image in images])
 
 
-def parity(model, paths, images):
+def compute_export_check(model, paths, images):
     """Export correctness on calibration images (not an accuracy evaluation): the ONNX files against the PyTorch model."""
-    fp32, int8 = onnx_session(paths["fp32"]), onnx_session(paths["int8"])
+    fp32, int8 = get_onnx_session(paths["fp32"]), get_onnx_session(paths["int8"])
     sample = images[:PARITY_IMAGES]
     with torch.no_grad():
         reference = model(torch.from_numpy(sample)).numpy()
@@ -82,8 +73,8 @@ def parity(model, paths, images):
     }
 
 
-def latency_ms(path, height, width):
-    session = onnx_session(path, threads=1)
+def get_onnx_prediction_latency_ms(path, height, width):
+    session = get_onnx_session(path, threads=1)
     image = np.random.default_rng(0).random((1, 3, height, width), dtype=np.float32)
     for _ in range(LATENCY_WARMUP):
         session.run(None, {"image": image})
@@ -95,14 +86,14 @@ def latency_ms(path, height, width):
     return statistics.median(times)
 
 
-def classes_json(labels, height, width, mask):
+def get_model_description(labels, height, width, mask):
     return {
         "entify": __version__,
         "input": {"name": "image", "shape": [1, 3, height, width], "layout": "NCHW", "color": "RGB",
                   "range": [0, 1]},
         "output": {"name": "logits", "note": "one logit per class, in class_index order"},
         "classes": [{"class_index": index, "label": label} for index, label in enumerate(labels)],
-        "mask": mask_to_dict(mask),
+        "mask": mask.to_dict(),
     }
 
 
@@ -112,17 +103,25 @@ def export_model(model, augmenter, sampler, labels, settings, mask, out_dir, fp3
     out_dir.mkdir(parents=True, exist_ok=True)
     height, width = settings.height, settings.width
     paths = {"fp32": out_dir.joinpath(fp32_file), "int8": out_dir.joinpath(int8_file)}
-    export_onnx(model, paths["fp32"], height, width)
+    # Changes the model in place, the saved weights and the export check below rely on it being float, CPU and eval.
+    model = model.float().cpu().eval()
+    torch.onnx.export(
+        model, (torch.rand(1, 3, height, width),), str(paths["fp32"]), opset_version=OPSET, input_names=["image"],
+        output_names=["logits"], dynamic_axes={"image": {0: "batch"}, "logits": {0: "batch"}}, dynamo=False,
+    )
     torch.save(model.state_dict(), out_dir.joinpath(weights_file))
     calibration = AugmentedCalibration(augmenter, sampler)
-    quantize(paths["fp32"], paths["int8"], calibration)
+    quantize_to_int8(paths["fp32"], paths["int8"], calibration)
     out_dir.joinpath(classes_file).write_text(
-        json.dumps(classes_json(labels, height, width, mask), indent=1, ensure_ascii=False), encoding="utf-8")
-    return paths, parity(model, paths, calibration.array)
+        json.dumps(get_model_description(labels, height, width, mask), indent=1, ensure_ascii=False), encoding="utf-8")
+    return paths, compute_export_check(model, paths, calibration.array)
 
 
-def measure_files(paths, height, width):
+def get_onnx_file_stats(paths, height, width):
     return {
-        label: {"size_mb": path.stat().st_size / 2**20, "latency_ms": latency_ms(path, height, width)}
+        label: {
+            "size_mb": path.stat().st_size / 2**20,
+            "latency_ms": get_onnx_prediction_latency_ms(path, height, width),
+        }
         for label, path in paths.items()
     }

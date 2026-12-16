@@ -42,3 +42,9 @@ def get_upright_size(path):
         if get_exif_orientation(image) in TRANSPOSED_ORIENTATIONS:
             return image.height, image.width
         return image.size
+
+
+def resize(image, size, resample=Image.BILINEAR):
+    """The image array stretched to size (height, width), without keeping its aspect ratio or cropping."""
+    height, width = size
+    return np.asarray(Image.fromarray(image).resize((width, height), resample))
