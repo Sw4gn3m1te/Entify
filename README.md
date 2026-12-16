@@ -9,20 +9,33 @@ Count, mark and classify objects in images. Entify detects and counts objects wi
 - **Correct and fine-tune:** fix detections in a browser app with Segment Anything snapping ([`check`](#check)), then fine-tune the detector on them ([`tune`](#tune)).
 - **Image classifier:**
   - take labelled photos with your phone ([`collect`](#collect))
-  - train a classifier with GPU effects, exported as ONNX ([`learn`](#learn))
+  - train a classifier with random image effects on the GPU, exported as ONNX ([`learn`](#learn))
   - classify images ([`identify`](#identify))
   - compare models live on the phone camera ([`test`](#test))
   - a [mask](#masks) chooses the kind of object (cards, people, animals, whole frame or your own) and with it the camera guide and the crop.
 - **Test data and benchmarks:** reproducible COCO subsets and Wikimedia photos with licences recorded.
 
 ## Tech stack
-- **Detection:** Python, TensorFlow / Keras, using KerasHub for D-FINE, DeepLabV3 and Segment Anything. Also NumPy, SciPy, Pandas, Matplotlib and Pillow.
-- **Classifier:** PyTorch (EfficientNet-Lite0) and ONNX Runtime.
-- **Web pages:** the check app uses FastAPI. The check and phone pages use plain JavaScript.
+
+Entify has two parts. They share the command line and a few helpers, but no models or framework.
+
+| | Detection | Classification |
+|---|---|---|
+| Purpose | where objects are and how many | which object it is, e.g. which card |
+| Commands | `count`, `mark`, `compare`, `check`, `tune` | `collect`, `learn`, `identify`, `test` |
+| Models | pretrained D-FINE, DeepLabV3 and Segment Anything, fine-tuned with `tune` | EfficientNet-Lite0, trained on your photos |
+| Framework | TensorFlow / Keras with KerasHub | PyTorch, exported to ONNX and run with ONNX Runtime |
+| Data | COCO annotations | one image folder per label, cropped with a [mask](#masks) |
+| Install | always | `classify` extra |
+
+- **Detection uses KerasHub:** it ships D-FINE with COCO weights and a Keras fine-tuning path, as well as DeepLabV3 and Segment Anything.
+- **Classification uses PyTorch:** its ONNX export with int8 quantization gives a small, fast model (about 4 MB and 20–30 ms per image on one CPU thread) that runs with ONNX Runtime alone, without Entify. The [base models](#learn) are PyTorch weights.
+- **Keeping the frameworks apart:** detection commands never load PyTorch, and classification commands never load TensorFlow. Each command starts faster, and detection works without the `classify` extra.
+- **Shared:** NumPy and Pillow. Detection also uses SciPy, Pandas and Matplotlib. The web pages (`check`, `collect`, `test`) are served with FastAPI and use plain JavaScript.
 
 ## Setup
 
-Requires Python 3.12+ and about 2 GB for the dependencies.
+Requires Python 3.12+.
 
 ```bash
 git clone https://github.com/Sw4gn3m1te/Entify.git
@@ -30,9 +43,9 @@ cd Entify
 python -m venv .venv
 source .venv/bin/activate        # Windows: .venv\Scripts\activate
 pip install -e .                 # detection
-pip install -e ".[check]"        # + check web app
 pip install -e ".[classify]"     # + collect, learn, identify, test
 entify --version
+entify count photos/             # first run downloads the detector
 ```
 
 On Windows with an AMD GPU, `scripts/install_rocm_torch.ps1` installs a ROCm build of PyTorch for `learn`.
@@ -52,9 +65,16 @@ entify identify PATH [options]                    # classify images
 entify test -m FOLDER [-m FOLDER ...] [options]   # models live on the phone camera
 ```
 
-`python main.py` and `python -m entify` work the same way.
+`entify <command> --help` lists every option. `python main.py` and `python -m entify` work the same way.
 
-### Detection options
+### Typical workflows
+
+- **Improve the detector:** [`check`](#check) a folder to correct the detections, [`tune`](#tune) on the check folder, then [`compare`](#compare) the check folder with `-m models/<model>_ft1` and with the original model.
+- **Train a classifier:** [`collect`](#collect) photos per label, [`learn`](#learn) a model from them, then [`identify`](#identify) images or [`test`](#test) the model live on the phone. With `collect -m`, the model fills in labels while you take more photos.
+
+## Detection
+
+### Options
 
 These options work with `count`, `mark`, `compare`, `check` and `tune`.
 
@@ -62,15 +82,15 @@ These options work with `count`, `mark`, `compare`, `check` and `tune`.
 |---|---|---|
 | `-m` | `--model` | KerasHub preset, model folder, `.keras` file or SavedModel (default: `dfine_small_coco`) |
 | – | `--labels` | Category names for unknown models: text file (one per line) or JSON list |
-| `-o` | `--overlap` | Maximum IoU of two detections, 0–1 (default: 0.5) |
+| `-o` | `--overlap` | Maximum overlap (IoU) of two detections, 0–1 (default: 0.5) |
 | – | `--min-area` | Segmentation models: smallest region counted as an object, in pixels (default: 0.05 % of the image) |
-| `-t` | `--tile` | Also detect in overlapping 640 px tiles (about 7× slower, box models only, best for large scenes) |
+| `-t` | `--tile` | Also detect in overlapping 640 px tiles (slower, box models only, best for large scenes) |
 | – | `--sharpen` | Unsharp mask before detection, optional amount (default: 1.0) |
 | `-v` | `--verbose` | Show TensorFlow / KerasHub logs |
 
 `--csv` and `--sharpen` take an optional value, so put them after `PATH`.
 
-## count
+### count
 
 Counts objects per category, per image and in total.
 
@@ -85,7 +105,7 @@ entify count photos/ -c 0.3 --csv outputs/counts.csv
 entify count photos/ -t --sharpen 1.5
 ```
 
-## mark
+### mark
 
 Draws boxes or masks around the chosen categories and saves the marked images. It counts the objects as `count` does.
 
@@ -107,7 +127,7 @@ entify mark photos/ -s '*' --dim
 entify mark photos/ -m deeplab_v3_plus_resnet50_pascalvoc -s person
 ```
 
-## compare
+### compare
 
 Compares predicted counts with COCO-format ground truth at several thresholds, and prints and saves tables and plots. The ground truth can be a subset from [`fetch_coco_subset.py`](#test-images) or a [check](#check) folder.
 
@@ -121,9 +141,9 @@ Compares predicted counts with COCO-format ground truth at several thresholds, a
 entify compare checks/photos --thresholds 0.4 0.5 0.6
 ```
 
-## check
+### check
 
-Needs `pip install -e ".[check]"`. Opens http://127.0.0.1:8123, which shows one image at a time with the model's boxes. Corrections are saved as COCO annotations in `checks/<name>/annotations.json`, so the folder works directly with `entify compare`. Reopening the folder continues where you left off.
+Opens http://127.0.0.1:8123, which shows one image at a time with the model's boxes. Corrections are saved as COCO annotations in `checks/<name>/annotations.json`, so the folder works directly with `entify compare`. Reopening the folder continues where you left off.
 
 | Argument | Long form | Description |
 |---|---|---|
@@ -146,9 +166,9 @@ Needs `pip install -e ".[check]"`. Opens http://127.0.0.1:8123, which shows one 
 | Undo, save, next / previous | `Ctrl+Z`, `Ctrl+S`, `→` / `←` |
 | Zoom, pan | wheel, right-drag or `Space` + drag |
 
-Snapping downloads `sam_base_sa1b` (about 360 MB) on first use. Each image is encoded once in the background (about 10 s on a CPU); after that, each snap takes under a second. Segmentation models are checked as boxes.
+Snapping downloads `sam_base_sa1b` (about 700 MB on disk) on first use. Each image is encoded once in the background, which takes a while on a CPU; after that, each snap is quick. Segmentation models are checked as boxes.
 
-## tune
+### tune
 
 Fine-tunes the detector on checked images and saves a new model, e.g. `models/dfine_small_coco_ft1/`. The original model stays unchanged.
 
@@ -169,9 +189,37 @@ Fine-tunes the detector on checked images and saves a new model, e.g. `models/df
 - **Training data:** only checked images are used, since unmarked objects would teach "background". With `-s`, only the checked categories are corrected.
 - **Keeping what the model knows:** the backbone stays frozen and the learning rate is low by default.
 - **Results:** before and after training, the counts are compared and saved in `tune_report.md`. The model's `entify.json` lists every image used, so benchmarks can leave them out.
-- **Scope and speed:** works for D-FINE detectors. On a laptop CPU, 50 COCO + 20 checked images × 5 epochs take about 45 minutes.
+- **Scope and speed:** works for D-FINE detectors. 29 checked and 35 COCO images × 5 epochs took 15 minutes on a CPU.
 
-## collect
+### Using your own model
+
+`--model` takes:
+- a KerasHub preset (e.g. `dfine_medium_coco`, `deeplab_v3_plus_resnet50_pascalvoc`)
+- a preset folder saved with `model.save_to_preset(...)`
+- a `.keras` file
+- a SavedModel folder
+
+Detectors return boxes. Segmenters return masks, and each connected region counts as one object.
+
+Entify knows the category names of the D-FINE COCO presets and DeepLabV3 (Pascal VOC). For other models, pass `--labels FILE` or add a settings file: `entify.json` in the model folder, or `<name>.entify.json` next to a `.keras` file.
+
+```json
+{"labels": ["background", "lesion"], "input_size": [256, 256], "input_scale": 0.00392156862745098, "output": "logits"}
+```
+
+| Key | Meaning | Default |
+|---|---|---|
+| `labels` | Names in output order; `background` is never counted | – |
+| `input_size` | Model input height and width | from the model |
+| `input_scale` | Factor for 0–255 pixel values | `1` |
+| `output` | `probabilities` or `logits` | `probabilities` |
+| `channels` | `1` for grayscale | from the model |
+
+Segmenters merge touching objects of one category into one region. Images are letterboxed to the model input. Tiling isn't available for segmenters.
+
+## Classification
+
+### collect
 
 Serves a phone camera page for taking labelled photos, with the guide of the chosen [mask](#masks).
 - **Snap** saves the whole frame to `<out>/<label>/<time>_<tags>.jpg`.
@@ -202,7 +250,7 @@ entify collect --host 192.168.0.10 --labels labels.csv --tags tags.json
 entify collect --host 192.168.0.10 --mask animals --labels animals.csv -m models/classifier_2
 ```
 
-## Masks
+### Masks
 
 A mask defines one kind of object: the guide over the camera, and the crop the classifier gets (the guide's bounding box plus a margin, or the whole frame). `learn` stores the mask in the model, so `identify`, `test` and **Detect** crop exactly as in training.
 
@@ -213,7 +261,7 @@ A mask defines one kind of object: the guide over the camera, and the crop the c
 | `animals` | ellipse 4:3 | 15 % | 288×384 | `_no animal` |
 | `full` | none, the whole frame | – | 320×320 | `_none` |
 
-To add a mask, put a JSON file in [`src/entify/classify/masks/`](src/entify/classify/masks), or pass its path to `--mask`:
+To add a mask, put a JSON file in [`src/entify/classification/masks/`](src/entify/classification/masks), or pass its path to `--mask`:
 
 ```json
 {
@@ -237,7 +285,7 @@ To add a mask, put a JSON file in [`src/entify/classify/masks/`](src/entify/clas
 - `split` (optional): `Fire // Ice` is saved in the folder `Fire`.
 - `text`: page title, label placeholder and no-object button.
 
-## learn
+### learn
 
 Trains a classifier with one class per CSV label, in CSV order, and saves it to `models/classifier_<N>/`. A label's images are in the subfolder named after it.
 - Photos are cropped with the [mask](#masks). Images tagged `cropped` (`x_cropped.jpg`, `x_table-cropped.jpg`) are used as they are.
@@ -278,7 +326,7 @@ Effects (0 turns one off):
 | `--jpeg-compress` | 50 | Lowest JPEG quality (up to 100) |
 
 `--in` takes either of these files:
-- **A base model**, the pretrained network a new run starts from. It must be an EfficientNet-Lite0, as one of:
+- **A base model**, the pretrained network a new run starts from. Download it yourself, e.g. to `models/base/`. It must be an EfficientNet-Lite0, as one of:
   - the dhvazquez card model: `best.pt` of [dhvazquez/mtg_card_identification_embeddings](https://huggingface.co/dhvazquez/mtg_card_identification_embeddings) (MIT, the best start for `cards`)
   - a plain Lite0 state dict, such as timm's ImageNet `tf_efficientnet_lite0` (`.pt`, or `.safetensors` with the `safetensors` package); its embedding neck starts fresh
   - an earlier `model.pt`
@@ -302,7 +350,7 @@ entify learn --labels labels.csv --training-data data/classify/photos --test-dat
   --in models/classifier_1/checkpoint.pt   # continue after a stop
 ```
 
-## identify
+### identify
 
 Prints the top labels and probabilities for an image or folder. Images are cropped with the model's mask unless they are tagged `cropped`.
 
@@ -317,7 +365,7 @@ Prints the top labels and probabilities for an image or folder. Images are cropp
 entify identify photos/ -m models/classifier_1 --top 3
 ```
 
-## test
+### test
 
 The [collect](#collect) camera page without the photo buttons. For the live frame, it shows each model's top 3 labels and time per frame, one column per model. Each model crops with its own mask, and the guide shown is the first model's. If you enter the label you are holding, right guesses turn green and a wrong first guess red.
 
@@ -332,33 +380,9 @@ The [collect](#collect) camera page without the photo buttons. For the live fram
 entify test -m models/classifier_1 -m models/classifier_2 --host 192.168.0.10
 ```
 
-## Using your own model
+## Development
 
-`--model` takes:
-- a KerasHub preset (e.g. `dfine_medium_coco`, `deeplab_v3_plus_resnet50_pascalvoc`)
-- a preset folder saved with `model.save_to_preset(...)`
-- a `.keras` file
-- a SavedModel folder
-
-Detectors return boxes. Segmenters return masks, and each connected region counts as one object.
-
-Entify knows the category names of the D-FINE COCO presets and DeepLabV3 (Pascal VOC). For other models, pass `--labels FILE` or add a settings file: `entify.json` in the model folder, or `<name>.entify.json` next to a `.keras` file.
-
-```json
-{"labels": ["background", "lesion"], "input_size": [256, 256], "input_scale": 0.00392156862745098, "output": "logits"}
-```
-
-| Key | Meaning | Default |
-|---|---|---|
-| `labels` | Names in output order; `background` is never counted | – |
-| `input_size` | Model input height and width | from the model |
-| `input_scale` | Factor for 0–255 pixel values | `1` |
-| `output` | `probabilities` or `logits` | `probabilities` |
-| `channels` | `1` for grayscale | from the model |
-
-Segmenters merge touching objects of one category into one region. Images are letterboxed to the model input. Tiling isn't available for segmenters.
-
-## Test images
+### Test images
 
 ```bash
 python scripts/fetch_coco_subset.py [--seed N]    # COCO val2017 subset with ground truth → data/coco_subset
@@ -368,7 +392,7 @@ python scripts/fetch_highres.py random [-q QUERY] [-n COUNT] [--min-width PX] [-
 
 The first COCO run downloads about 240 MB of annotations. Each folder gets a `SOURCES.md` with the author, licence and source of every image. Photos skipped because of Wikimedia rate limits are fetched on the next run.
 
-## Benchmark
+### Benchmark
 
 ```bash
 python benchmarks/run_benchmark.py [--seed N] [-t] [--sharpen [AMOUNT]] [--thresholds ...]
